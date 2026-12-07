@@ -623,7 +623,7 @@ function toggleFarmMap(form) {
   form.querySelector('[data-farm-map]').hidden = !pet && form.elements.mode.value !== 'farm';
   form.querySelector('[data-farm-map] small').textContent = pet
     ? 'Bot tới map đã chọn và giữ tọa độ bên dưới để đệ tự đánh. Map đặc biệt có thể cần điều kiện vào.'
-    : 'Bot tới map đã chọn, đánh quái phù hợp sức mạnh và chờ hồi sinh tại đó. Map đặc biệt có thể cần điều kiện vào.';
+    : 'Chọn map cụ thể: bot đánh quái thường tại đó, không lọc theo sức mạnh/HP. Tự chọn theo sức mạnh sẽ tìm bãi vừa sức. Map đặc biệt có thể cần điều kiện vào.';
   form.querySelector('[data-pet-position]').hidden = !pet;
   for (const name of ['pet_x', 'pet_y']) {
     form.elements[name].disabled = !pet;
@@ -1081,7 +1081,7 @@ function renderDetail(bot) {
   } else if (bot.mode === 'farm') {
     $('quest-progress').hidden = true;
     fill('quest-hint', bot.farm_map >= 0
-      ? `Bot up tại ${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map}), chọn quái phù hợp sức mạnh và chờ hồi sinh tại đây.`
+      ? `Bot up tại ${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map}), đánh quái thường và chờ hồi sinh tại đây.`
       : 'Chế độ chỉ đánh quái: bot tạm bỏ qua nhiệm vụ và chọn quái theo sức mạnh hiện tại.');
   } else if (powerGoal) {
     const target = Number(powerGoal[1].replace(',', '.')) * 1000000;

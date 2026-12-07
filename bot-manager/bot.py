@@ -2222,7 +2222,8 @@ class BotRunner:
                 self.set_action("Đứng yên: chờ quái hồi sinh")
             return
         hp_limit = max(250, self.damage * 25)
-        suitable = [mob for mob in living if mob.level <= ROUTES.player_level(self.power) + 2 and mob.max_hp <= hp_limit]
+        suitable = (living if fixed_farm_map >= 0 else
+                    [mob for mob in living if mob.level <= ROUTES.player_level(self.power) + 2 and mob.max_hp <= hp_limit])
         if self._quest_target_templates:
             quest_mobs = [mob for mob in living if mob.template_id in self._quest_target_templates]
             suitable = quest_mobs

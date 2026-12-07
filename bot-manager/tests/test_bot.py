@@ -3027,6 +3027,34 @@ class CombatTests(unittest.TestCase):
         self.assertFalse(runner._pet_training)
         self.assertEqual((runner.config.farm_map, runner.config.pet_x, runner.config.pet_y), (1, 100, 100))
 
+    def test_selected_farm_map_attacks_regular_mobs_even_above_automatic_limits(self):
+        runner = self.runner
+        runner.config.farm_map = runner.map_id = 109
+        runner.x, runner.y = 60, 168
+        runner.mobs = {
+            0: Mob(0, 68, 21, 204, 168, 1_450_000, 1_450_000, 5, 0),
+            1: Mob(1, 68, 1, 70, 168, 100, 100, 5, 1),  # Boss nearby.
+            2: Mob(2, 68, 1, 80, 168, 0, 100, 0, 0),
+            3: Mob(3, 68, 1, 90, 168, 100, 100, 1, 0),  # Inactive spawn.
+        }
+        with patch.object(bot.ROUTES, "best_farm_map") as automatic, \
+                patch.object(runner, "_travel_to") as travel:
+            self.tick(100)
+            automatic.assert_not_called(); travel.assert_not_called()
+            self.assertIn((54, b"\x00"), self.sent)
+            self.assertEqual(runner._focused_mob, 0)
+            self.assertEqual((runner.x, runner.y), (204, 168))
+
+    def test_automatic_farm_still_rejects_live_mobs_above_its_limits(self):
+        runner = self.runner
+        runner.config.farm_map = -1
+        runner.map_id = 109
+        runner.mobs = {0: Mob(0, 68, 21, 204, 168, 1_450_000, 1_450_000, 5, 0)}
+        with patch.object(bot.ROUTES, "best_farm_map", return_value=109):
+            self.tick(100)
+            self.assertFalse(any(command in (-7, 34, 54) for command, _ in self.sent))
+            self.assertIn("chờ quái phù hợp", runner.action)
+
     def test_automatic_farm_leaves_ice_forest_and_attacks_a_viable_spawn(self):
         runner = self.runner
         runner.config.farm_map = -1
@@ -3050,6 +3078,7 @@ class CombatTests(unittest.TestCase):
             self.assertIn((54, b"\x00"), self.sent)
 
     def test_approaches_and_attacks_nearest_suitable_mob_in_one_tick(self):
+        self.runner.config.farm_map = -1
         self.runner.mobs = {
             0: Mob(0, 1, 2, 500, 100, 200, 200, 5, 0),
             1: Mob(1, 1, 1, 200, 180, 200, 200, 5, 0),
