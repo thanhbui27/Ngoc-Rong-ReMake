@@ -621,6 +621,9 @@ function mapLabel(bot) { return bot.map_id >= 0 ? `${bot.map_name || 'Map'} (ID:
 function toggleFarmMap(form) {
   const pet = form.elements.mode.value === 'pet';
   form.querySelector('[data-farm-map]').hidden = !pet && form.elements.mode.value !== 'farm';
+  form.querySelector('[data-farm-zone]').hidden = (!pet && form.elements.mode.value !== 'farm')
+    || Number(form.elements.farm_map.value) < 0;
+  if (Number(form.elements.farm_map.value) < 0) form.elements.farm_zone.value = -1;
   form.querySelector('[data-farm-map] small').textContent = pet
     ? 'Bot tới map đã chọn và giữ tọa độ bên dưới để đệ tự đánh. Map đặc biệt có thể cần điều kiện vào.'
     : 'Chọn map cụ thể: bot đánh quái thường tại đó, không lọc theo sức mạnh/HP. Tự chọn theo sức mạnh sẽ tìm bãi vừa sức. Map đặc biệt có thể cần điều kiện vào.';
@@ -926,7 +929,7 @@ $('bot-preview').onclick = async event => {
   $('preview-pet-point').setAttribute('aria-pressed', 'false');
   try {
     const bot = await request(`/api/bots/${id}/config`, {method:'POST',
-      body:JSON.stringify({mode:'pet', farm_map:map, pet_x:point.x, pet_y:point.y})});
+      body:JSON.stringify({mode:'pet', farm_map:map, farm_zone:botPreview.scene.zone, pet_x:point.x, pet_y:point.y})});
     if (selected !== id) return;
     populateConfig(bot);
     fill('pet-point-notice', `Đã lưu điểm up đệ (${point.x}, ${point.y}) tại map ${map}. Bot sẽ tới và giữ điểm đứng khi chạy.`);
@@ -941,6 +944,7 @@ $('pet-current-position').onclick = () => {
     fill('config-notice', 'Hãy đưa bot tới map có quái trước khi chọn điểm up đệ.'); return;
   }
   form.elements.mode.value = 'pet'; form.elements.farm_map.value = bot.map_id;
+  form.elements.farm_zone.value = bot.zone;
   form.elements.pet_x.value = bot.x; form.elements.pet_y.value = bot.y;
   toggleFarmMap(form);
   fill('config-notice', 'Đã lấy vị trí bot. Bấm Lưu cấu hình để bật up đệ tại đây.');
@@ -954,10 +958,10 @@ function populateConfig(bot) {
   if (bot.farm_map >= 0 && !Array.from(form.elements.farm_map.options).some(option => Number(option.value) === bot.farm_map)) {
     form.elements.farm_map.add(new Option(`${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map})`, bot.farm_map));
   }
-  for (const key of ['mode','gender','stat','farm_map','pet_x','pet_y','heal_item','shop_map','shop_npc','shop_menu','shop_item','shop_min','shop_target','trade_partner']) {
+  for (const key of ['mode','gender','stat','farm_map','farm_zone','pet_x','pet_y','heal_item','shop_map','shop_npc','shop_menu','shop_item','shop_min','shop_target','trade_partner']) {
     const value = key === 'gender' ? bot.create_gender : bot[key];
     form.elements[key].value = key.startsWith('pet_') ? (value >= 0 ? value : '')
-      : value ?? (key === 'stat' ? 'balanced' : key === 'farm_map' ? -1 : 0);
+      : value ?? (key === 'stat' ? 'balanced' : ['farm_map', 'farm_zone'].includes(key) ? -1 : 0);
   }
   toggleFarmMap(form);
   $('trade-form').elements.trade_partner.value = bot.trade_partner || '';
@@ -1443,6 +1447,7 @@ setCreateMode('single');
 for (const id of ['create-form', 'config-form']) {
   const form = $(id);
   form.elements.mode.addEventListener('change', () => toggleFarmMap(form));
+  form.elements.farm_map.addEventListener('change', () => toggleFarmMap(form));
   toggleFarmMap(form);
 }
 loadFarmMaps();

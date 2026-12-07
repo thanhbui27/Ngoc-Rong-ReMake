@@ -158,6 +158,7 @@ class BotConfig:
     farm_map: int = -1
     pet_x: int = -1
     pet_y: int = -1
+    farm_zone: int = -1
 
 
 class BotRunner:
@@ -200,6 +201,8 @@ class BotRunner:
         self._back_id = 255
         self.aura_id = self.set_effect_id = self.hat_id = -1
         self.zone = -1
+        self._farm_zone_due = 0.0
+        self._farm_zone_notice = ""
         self.home_map = -1
         self.x = self.y = 0
         self.hp = self.mp = self.max_hp = self.max_mp = 0
@@ -370,6 +373,7 @@ class BotRunner:
                 "stat": self.config.stat, "auto_register": self.config.auto_register,
                 "farm_map": self.config.farm_map,
                 "farm_map_name": ROUTES.map_names.get(self.config.farm_map, ""),
+                "farm_zone": self.config.farm_zone,
                 "pet_x": self.config.pet_x, "pet_y": self.config.pet_y,
                 "pet": dict(self.pet),
                 "create_gender": self.config.gender, "gender": self.gender,
@@ -1210,6 +1214,8 @@ class BotRunner:
         self._pet_info_due = self._pet_status_due = 0
         self._pet_training = False
         self._ready = self._client_ok = self._finish_sent = False
+        self._farm_zone_due = 0
+        self._farm_zone_notice = ""
         self._auth_phase = ""
         self._registration_checked = False
         self._connected_at = 0
@@ -1881,6 +1887,11 @@ class BotRunner:
                             and ("thách đấu" in lowered_notice or "đối thủ chưa kích hoạt" in lowered_notice)):
                         self._cooperation.defer(self._coop_order["leader"], time.monotonic() + 60,
                                                 "Thách đấu bị server chặn: tài khoản chưa kích hoạt")
+                    if (self.config.mode in ("farm", "pet") and self.map_id == self.config.farm_map
+                            and self.config.farm_zone >= 0 and self.zone != self.config.farm_zone
+                            and self._farm_zone_due > time.monotonic()
+                            and any(text in lowered_notice for text in ("khu vực", "đổi khu", "không thể thực hiện"))):
+                        self._farm_zone_notice = notice
                     if (self._travel_step and self._travel_phase in ("menu", "wait")
                             and any(message in lowered_notice for message in (
                                 "không thể đến khu vực này", "từ chối vận chuyển",
@@ -2171,6 +2182,8 @@ class BotRunner:
         if fixed_farm_map >= 0 and self.map_id != fixed_farm_map:
             self._travel_to(fixed_farm_map, now)
             return
+        if fixed_farm_map >= 0 and self._ensure_farm_zone(now):
+            return
         focused = self.mobs.get(self._focused_mob)
         fighting = focused is not None and focused.hp > 0 and focused.status not in (0, 1)
         owned_items = [item for item in self.items.values()
@@ -2259,6 +2272,20 @@ class BotRunner:
         self._skill_ready_at[template] = now + max(0.12, skill["cool_down"] / 1000 + 0.025)
         self.set_action(f"Đang đánh quái {mob_name} (ID {target.mob_id}, HP {target.hp})")
 
+    def _ensure_farm_zone(self, now: float) -> bool:
+        target = self.config.farm_zone
+        if target < 0 or self.zone == target:
+            self._farm_zone_notice = ""
+            return False
+        self._focused_mob = None
+        if now >= self._farm_zone_due:
+            self._farm_zone_notice = ""
+            self._farm_zone_due = now + 12  # Server requires 10 seconds between zone requests.
+            self._send(21, bytes([target]))
+        self.set_action(f"Chờ chuyển khu {target} tại {self._map_label(self.map_id)}"
+                        + (f": {self._farm_zone_notice}" if self._farm_zone_notice else "; chờ server xác nhận"))
+        return True
+
     def request_pet_info(self) -> None:
         """Share one bounded poll between training and the selected dashboard bot."""
         with self._lock:
@@ -2285,6 +2312,8 @@ class BotRunner:
             return
         if self.map_id != target:
             self._travel_to(target, now)
+            return
+        if self._ensure_farm_zone(now):
             return
         if (self.x, self.y) != (x, y):
             self._move_towards(x, y)
@@ -4025,10 +4054,12 @@ class BotManager:
                 bot._ai_shop_goal = None
             elif old.mode != "ai" and config.mode == "ai":
                 bot._ai_next = 0
-            if (old.mode, old.farm_map, old.pet_x, old.pet_y) != (config.mode, config.farm_map, config.pet_x, config.pet_y):
+            if (old.mode, old.farm_map, old.farm_zone, old.pet_x, old.pet_y) != (config.mode, config.farm_map, config.farm_zone, config.pet_x, config.pet_y):
                 bot._focused_mob = None
                 bot._coop_order = None
                 bot._next_action = bot._pet_info_due = bot._pet_status_due = 0
+                bot._farm_zone_due = 0
+                bot._farm_zone_notice = ""
         return bot
 
     def close(self) -> None:

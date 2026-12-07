@@ -579,6 +579,20 @@ class ProtocolTests(unittest.TestCase):
         batch = valid_batch(dict(raw, username_prefix="farm", start_number=1, count=2, farm_map=2))
         self.assertEqual([config.farm_map for config in batch], [2, 2])
 
+    def test_farm_zone_validation_and_batch_configuration(self):
+        raw = dict(name="Zone", username="testuser", password="testpass", mode="farm", farm_map=109)
+        self.assertEqual(valid_config(raw).farm_zone, -1)
+        self.assertEqual(valid_config(dict(raw, farm_zone="")).farm_zone, -1)
+        self.assertEqual(valid_config(dict(raw, farm_zone="0")).farm_zone, 0)
+        self.assertEqual(valid_config(dict(raw, farm_zone="3")).farm_zone, 3)
+        for value in (-2, 128, "bad"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                valid_config(dict(raw, farm_zone=value))
+        with self.assertRaises(ValueError):
+            valid_config(dict(raw, farm_map=-1, farm_zone=3))
+        batch = valid_batch(dict(raw, username_prefix="zone", count=2, farm_zone=3))
+        self.assertEqual([config.farm_zone for config in batch], [3, 3])
+
     def test_pet_training_position_validation_batch_and_persistence(self):
         raw = dict(name="Pet", username="testuser", password="testpass", mode="pet",
                    farm_map=1, pet_x="200", pet_y="200")
@@ -937,7 +951,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertEqual(restored.get(ids[0]).config.gender, 2)
             self.assertEqual(restored.get(ids[0]).config.farm_map, -1)
             updated = valid_config_update(restored.get(ids[1]).config,
-                                          {"stat": "attack", "gender": "1", "trade_partner": "123", "mode": "farm", "farm_map": "2",
+                                          {"stat": "attack", "gender": "1", "trade_partner": "123", "mode": "farm", "farm_map": "2", "farm_zone": "0",
                                            "shop_npc": "7", "shop_item": "457",
                                            "shop_min": "1", "shop_target": "10"})
             restored.update_config(ids[1], updated)
@@ -949,6 +963,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertEqual(again.get(ids[1]).config.stat, "attack")
             self.assertEqual(again.get(ids[1]).config.gender, 1)
             self.assertEqual(again.get(ids[1]).config.farm_map, 2)
+            self.assertEqual(again.get(ids[1]).snapshot()["farm_zone"], 0)
             self.assertEqual(again.get(ids[1]).snapshot()["farm_map_name"], bot.ROUTES.map_names[2])
             again.close()
 
@@ -3026,6 +3041,55 @@ class CombatTests(unittest.TestCase):
         self.assertEqual(runner._pet_info_due, 0)
         self.assertFalse(runner._pet_training)
         self.assertEqual((runner.config.farm_map, runner.config.pet_x, runner.config.pet_y), (1, 100, 100))
+
+    def test_farm_zone_waits_for_map_and_server_confirmation_before_attacking(self):
+        runner = self.runner
+        runner.config.farm_map = 109; runner.config.farm_zone = 3
+        runner.zone = 0
+        with patch.object(runner, "_travel_to", return_value=True) as travel:
+            self.tick(100)
+            travel.assert_called_once_with(109, 100)
+            self.assertEqual(self.sent, [])
+        runner.map_id = 109
+        runner.mobs = {0: Mob(0, 68, 21, 204, 168, 1_450_000, 1_450_000, 5, 0)}
+        self.tick(101)
+        self.assertEqual(self.sent, [(21, b"\x03")])
+        self.assertEqual(runner.zone, 0)
+        runner._packet(-25, java_utf("Khu vực đã đầy"))
+        self.tick(102)
+        self.assertEqual(self.sent, [(21, b"\x03")])
+        self.assertIn("Khu vực đã đầy", runner.action)
+        self.tick(113)
+        self.assertEqual(self.sent, [(21, b"\x03")] * 2)
+        incoming = bytearray(map_payload())
+        incoming[0] = 109
+        incoming[5 + len(java_utf("Test map"))] = 3
+        runner._packet(-24, bytes(incoming))
+        self.assertEqual(runner.zone, 3)
+        self.sent.clear()
+        self.tick(114)
+        self.assertIn((54, b"\x00"), self.sent)
+        self.assertFalse(any(command == 21 for command, _ in self.sent))
+        runner._reset_session()
+        self.assertEqual(runner.config.farm_zone, 3)
+        self.assertEqual(runner._farm_zone_due, 0)
+        self.assertEqual(runner._farm_zone_notice, "")
+
+    def test_pet_training_changes_zone_before_moving_or_commanding_the_pet(self):
+        runner = self.runner
+        runner.config.mode = "pet"
+        runner.config.farm_map = runner.map_id = 109
+        runner.config.farm_zone = 0
+        runner.config.pet_x = runner.config.pet_y = 100
+        runner.zone = 3
+        runner.pet = dict(available=True, status=0, hp=100)
+        self.tick(100)
+        self.assertIn((21, b"\x00"), self.sent)
+        self.assertFalse(any(command in (-7, -108, 54) for command, _ in self.sent))
+        runner.zone = 0
+        self.tick(101)
+        self.assertIn((-108, b"\x02"), self.sent)
+        self.assertEqual([command for command, _ in self.sent].count(21), 1)
 
     def test_selected_farm_map_attacks_regular_mobs_even_above_automatic_limits(self):
         runner = self.runner

@@ -47,6 +47,7 @@ def valid_config(raw: dict) -> BotConfig:
         heal_item = int(raw.get("heal_item") or 0)
         shop_map = int(raw.get("shop_map") if raw.get("shop_map") not in (None, "") else -1)
         farm_map = int(raw.get("farm_map") if raw.get("farm_map") not in (None, "") else -1)
+        farm_zone = int(raw.get("farm_zone") if raw.get("farm_zone") not in (None, "") else -1)
         pet_x = int(raw.get("pet_x") if raw.get("pet_x") not in (None, "") else -1)
         pet_y = int(raw.get("pet_y") if raw.get("pet_y") not in (None, "") else -1)
         shop_npc = int(raw.get("shop_npc") or -1)
@@ -63,6 +64,8 @@ def valid_config(raw: dict) -> BotConfig:
         raise ValueError("Mua đồ cần NPC, ngưỡng tối thiểu và số lượng mục tiêu lớn hơn ngưỡng")
     if farm_map != -1 and farm_map not in ROUTES.farm_maps:
         raise ValueError("Map up không hợp lệ; hãy chọn map có quái trong danh sách")
+    if not -1 <= farm_zone <= 127 or farm_zone >= 0 and farm_map < 0:
+        raise ValueError("Khu up phải từ 0–127, hoặc -1 để không cố định; cần chọn map cụ thể")
     mode = str(raw.get("mode", "auto"))
     stat = str(raw.get("stat", "balanced"))
     auto_register = raw.get("auto_register", True)
@@ -86,7 +89,7 @@ def valid_config(raw: dict) -> BotConfig:
                 raise ValueError("Điểm up đệ nằm ngoài map đã chọn")
     return BotConfig(name, username, password, host, port, mode, stat,
                      heal_item, shop_map, shop_npc, shop_menu, shop_item, shop_min,
-                     shop_target, trade_partner, auto_register, gender, farm_map, pet_x, pet_y)
+                     shop_target, trade_partner, auto_register, gender, farm_map, pet_x, pet_y, farm_zone)
 
 
 def valid_batch(raw: dict) -> list[BotConfig]:
@@ -117,7 +120,7 @@ def valid_batch(raw: dict) -> list[BotConfig]:
 
 
 def valid_config_update(current: BotConfig, raw: dict) -> BotConfig:
-    allowed = {"mode", "stat", "gender", "farm_map", "pet_x", "pet_y", "heal_item", "shop_map", "shop_npc", "shop_menu",
+    allowed = {"mode", "stat", "gender", "farm_map", "farm_zone", "pet_x", "pet_y", "heal_item", "shop_map", "shop_npc", "shop_menu",
                "shop_item", "shop_min", "shop_target", "trade_partner"}
     unknown = set(raw) - allowed
     if unknown:
