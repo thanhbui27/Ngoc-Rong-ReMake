@@ -211,7 +211,8 @@ def parse_pet_info(reader: Reader) -> dict:
     result = dict(hp=reader.i32(), max_hp=reader.i32(), mp=reader.i32(), max_mp=reader.i32(),
                   damage=reader.i32(), name=reader.utf(), level=reader.utf(),
                   power=reader.i64(), potential=reader.i64(), status=reader.u8(),
-                  stamina=reader.i16(), max_stamina=reader.i16())
+                  stamina=reader.i16(), max_stamina=reader.i16(),
+                  critical=reader.u8(), defense=reader.i16())
     return result
 
 

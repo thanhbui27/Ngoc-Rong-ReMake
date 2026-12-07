@@ -2258,12 +2258,19 @@ class BotRunner:
         self._skill_ready_at[template] = now + max(0.12, skill["cool_down"] / 1000 + 0.025)
         self.set_action(f"Đang đánh quái {mob_name} (ID {target.mob_id}, HP {target.hp})")
 
+    def request_pet_info(self) -> None:
+        """Share one bounded poll between training and the selected dashboard bot."""
+        with self._lock:
+            now = time.monotonic()
+            if not self._ready or self.status != "running" or now < self._pet_info_due:
+                return
+            self._pet_info_due = now + 5
+            self._send(-107)
+
     def _train_pet(self, now: float) -> None:
         self._focused_mob = None
         self._quest_target_templates.clear()
-        if now >= self._pet_info_due:
-            self._send(-107)
-            self._pet_info_due = now + 5
+        self.request_pet_info()
         if self.pet.get("available") is False:
             self.set_action("Up đệ: nhân vật chưa có đệ tử")
             return
@@ -3519,7 +3526,7 @@ class BotRunner:
         level_limit = ROUTES.player_level(self.power) + 2
         hp_limit = max(250, self.damage * 25)
         for map_id, spawns in ROUTES.map_mobs.items():
-            matching = [(template, level) for template, level, _ in spawns
+            matching = [(template, level, hp) for template, level, hp in spawns
                         if template in target_templates]
             if not matching:
                 continue
@@ -3530,9 +3537,9 @@ class BotRunner:
                     path = [{"kind":"time_ring"},*path]
             if path is None:
                 continue
-            viable = any(level <= level_limit and ROUTES.mob_hp.get(template, 0) <= hp_limit
-                         for template, level in matching)
-            score = (int(viable), -len(path), -min(level for _, level in matching), -map_id)
+            viable = any(level <= level_limit and hp <= hp_limit
+                         for _, level, hp in matching)
+            score = (int(viable), -len(path), -min(level for _, level, _ in matching), -map_id)
             candidates.append((score, map_id))
         return max(candidates, default=(None, None), key=lambda candidate: candidate[0])[1]
 

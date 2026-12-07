@@ -265,6 +265,9 @@ class ProtocolTests(unittest.TestCase):
                 runner.map_id, runner.power, runner.damage = 1, 0, 10
                 with patch.object(bot.ROUTES, "map_mobs", {1: [(9, 1, 50)], 17: [(9, 9, 200)]}):
                     self.assertEqual(runner._best_quest_map({9}), 1)
+                runner.damage = 20_000
+                with patch.object(bot.ROUTES, "map_mobs", {1: [(9, 1, 1_450_000)], 2: [(9, 1, 450_000)]}):
+                    self.assertEqual(runner._best_quest_map({9}), 2)
             finally:
                 runner.close()
 
@@ -1032,6 +1035,27 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(routes.mob_names[0], "Mộc nhân")
         self.assertEqual(routes.best_farm_map(39, 2000, 10), 1)
         self.assertEqual(routes.best_farm_map(0, 15000, 20), 2)
+
+    def test_farm_planner_uses_spawn_hp_for_stronger_variants_of_the_same_mob(self):
+        routes = bot.ROUTES
+        with patch.object(routes, "maps", {1: [{"go_map": 2}], 2: []}), \
+                patch.object(routes, "map_mobs", {1: [(68, 1, 1_450_000)], 2: [(68, 1, 450_000)]}), \
+                patch.object(routes, "mob_hp", {68: 450_000}):
+            self.assertEqual(routes.best_farm_map(1, 0, 20_000), 2)
+            self.assertEqual(routes.best_farm_map(1, 0, 58_000), 1)
+            # Explicit quest targets still use the quest's own selection rules.
+            self.assertEqual(routes.best_farm_map(1, 0, 20_000, target_templates={68}), 1)
+
+    def test_ice_forest_requires_enough_damage_for_its_actual_spawn_hp(self):
+        routes = bot.ROUTES
+        power = routes.power_thresholds[20]
+        for damage in (20_000, 57_999, 58_000, 60_000):
+            with self.subTest(damage=damage):
+                selected = routes.best_farm_map(109, power, damage)
+                self.assertIsNotNone(selected)
+                self.assertEqual(selected == 109, damage >= 58_000)
+                self.assertTrue(any(level <= routes.player_level(power) + 2 and hp <= damage * 25
+                                    for _, level, hp in routes.map_mobs[selected]))
 
     def test_power_gain_and_target_rotation(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(bot, "LOG_DIR", Path(directory)):
@@ -2886,11 +2910,59 @@ class CombatTests(unittest.TestCase):
         equipment = struct.pack(">Bhi", 1, 0, 1) + java_utf("Áo") + java_utf("") + bytes([1]) + struct.pack(">HH", 47, 10)
         payload = (b"\x02" + struct.pack(">h", 100) + equipment + struct.pack(">iiiii", 100, 200, 10, 5, 1)
                    + struct.pack(">iiiii", 90, 100, 180, 200, 12) + java_utf("Đệ tử") + java_utf("Tân binh")
-                   + struct.pack(">qqBhh", 2000, 1000, 2, 900, 1000) + bytes(4))
+                   + struct.pack(">qqBhh", 2000, 1000, 2, 900, 1000) + struct.pack(">BhB", 7, 123, 0))
         self.runner._packet(-107, payload)
         self.assertEqual(self.runner.pet["name"], "Đệ tử")
         self.assertEqual((self.runner.pet["hp"], self.runner.pet["mp"], self.runner.pet["status"]), (90, 180, 2))
         self.assertEqual(self.runner.snapshot()["pet"]["power"], 2000)
+        self.assertEqual((self.runner.pet["critical"], self.runner.pet["defense"]), (7, 123))
+
+    def test_pet_poll_is_shared_with_training_and_skips_stopped_bots(self):
+        runner = self.runner
+        runner.request_pet_info()
+        runner.request_pet_info()
+        self.assertEqual(self.sent, [(-107, b"")])
+        runner.config.mode = "pet"
+        runner.config.pet_x = runner.config.pet_y = 100
+        runner.pet = dict(available=True, status=2, hp=100)
+        self.tick(100)
+        self.assertEqual(self.sent, [(-107, b"")])
+        self.tick(105)
+        self.assertEqual(self.sent, [(-107, b"")] * 2)
+        runner.status = "stopped"
+        self.clock.return_value = 110
+        runner.request_pet_info()
+        self.assertEqual(self.sent, [(-107, b"")] * 2)
+
+    def test_dashboard_polls_only_the_selected_bot_and_returns_pet_stats_in_farm_mode(self):
+        runner = self.runner
+        runner.pet = dict(available=True, name="Đệ tử", hp=75, max_hp=100, mp=120, max_mp=200,
+                          power=2000, potential=1000, damage=12, defense=5, critical=7,
+                          stamina=900, max_stamina=1000, status=2)
+        with patch.object(app, "MANAGER") as manager:
+            manager.get.return_value = runner
+            manager.all.return_value = [runner.snapshot()]
+            server = LocalServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/api/bots"
+                with urllib.request.urlopen(url) as response:
+                    json.load(response)
+                self.assertEqual(self.sent, [])
+                for _ in range(2):
+                    with urllib.request.urlopen(url + "/" + runner.id) as response:
+                        detail = json.load(response)
+                    self.assertEqual(detail["pet"], runner.pet)
+                    self.assertEqual(detail["mode"], "farm")
+                self.assertEqual(self.sent, [(-107, b"")])
+                # Losing the game socket must not make the dashboard disappear.
+                runner._pet_info_due = 0
+                runner._send = Mock(side_effect=ConnectionError("disconnected"))
+                with urllib.request.urlopen(url + "/" + runner.id) as response:
+                    self.assertEqual(json.load(response)["pet"], runner.pet)
+            finally:
+                server.shutdown(); server.server_close(); thread.join(timeout=2)
 
     def test_pet_training_reaches_map_and_point_then_ignores_mobs_loot_and_quests(self):
         runner = self.runner
@@ -2954,6 +3026,28 @@ class CombatTests(unittest.TestCase):
         self.assertEqual(runner._pet_info_due, 0)
         self.assertFalse(runner._pet_training)
         self.assertEqual((runner.config.farm_map, runner.config.pet_x, runner.config.pet_y), (1, 100, 100))
+
+    def test_automatic_farm_leaves_ice_forest_and_attacks_a_viable_spawn(self):
+        runner = self.runner
+        runner.config.farm_map = -1
+        runner.map_id = 109
+        runner.power = bot.ROUTES.power_thresholds[20]
+        runner.damage = 20_000
+        runner.mobs = {0: Mob(0, 68, 21, 100, 100, 1_450_000, 1_450_000, 5, 0)}
+        with patch.object(runner, "_travel_to", return_value=True) as travel:
+            self.tick(100)
+            travel.assert_called_once()
+            destination = travel.call_args.args[0]
+            self.assertNotEqual(destination, 109)
+            self.assertFalse(any(command == 54 for command, _ in self.sent))
+            template, level, hp = next(spawn for spawn in bot.ROUTES.map_mobs[destination]
+                                       if spawn[1] <= bot.ROUTES.player_level(runner.power) + 2
+                                       and spawn[2] <= runner.damage * 25)
+            runner.map_id = destination
+            runner.mobs = {0: Mob(0, template, level, 100, 100, hp, hp, 5, 0)}
+            self.tick(101)
+            travel.assert_called_once()
+            self.assertIn((54, b"\x00"), self.sent)
 
     def test_approaches_and_attacks_nearest_suitable_mob_in_one_tick(self):
         self.runner.mobs = {

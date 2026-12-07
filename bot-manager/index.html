@@ -46,6 +46,23 @@
           <p class="preview-hint">Động tác và hiệu ứng dùng sprite của game · Mục tiêu có vòng vàng · Pet và trang bị lấy từ nhân vật đang chơi. HP theo server; chuyển động được làm mượt giữa các lần cập nhật.</p>
         </section>
 
+        <section id="pet-section" class="card feature-panel" hidden>
+          <div class="inventory-title"><h2>Đệ tử · <span id="pet-name">—</span></h2><span id="pet-status">Chưa có dữ liệu</span></div>
+          <p id="pet-message" class="feature-hint" role="status">Đang tải chỉ số đệ tử…</p>
+          <div id="pet-stats" hidden>
+            <div class="field-row character-bars">
+              <div class="resource-bar hp"><span id="pet-hp-bar"></span><b id="pet-hp">HP —</b></div>
+              <div class="resource-bar ki"><span id="pet-mp-bar"></span><b id="pet-mp">KI —</b></div>
+            </div>
+            <div class="character-grid">
+              <div><small>Sức mạnh</small><strong id="pet-power">—</strong></div><div><small>Tiềm năng</small><strong id="pet-potential">—</strong></div>
+              <div><small>Sức đánh</small><strong id="pet-damage">—</strong></div><div><small>Giáp</small><strong id="pet-defense">—</strong></div>
+              <div><small>Thể lực</small><strong id="pet-stamina">—</strong></div><div><small>Chí mạng</small><strong id="pet-critical">—</strong></div>
+              <div class="character-position"><small>Cấp độ</small><strong id="pet-level">—</strong></div>
+            </div>
+          </div>
+        </section>
+
         <div id="summary-section">
           <div class="activity card"><span class="activity-icon" aria-hidden="true">▣</span><div><strong id="detail-action">Chưa chạy</strong><small id="detail-action-detail">Hoạt động mới nhất của bot</small></div><span id="activity-badge" class="activity-badge">Đã dừng</span></div>
           <div id="detail-error" class="error-banner" hidden></div>

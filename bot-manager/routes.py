@@ -243,11 +243,11 @@ class Routes:
             current, distance = queue.popleft()
             if current not in excluded:
                 spawns = self.map_mobs.get(current, [])
-                eligible = [(template, level, reward) for template, level, reward in spawns
+                eligible = [(template, level, hp) for template, level, hp in spawns
                             if (target_templates is not None and template in target_templates)
-                            or (target_templates is None and level <= level_limit and self.mob_hp.get(template, 0) <= hp_limit)]
+                            or (target_templates is None and level <= level_limit and hp <= hp_limit)]
                 if eligible:
-                    score = (max(level for _, level, _ in eligible), max(reward for _, _, reward in eligible), -distance)
+                    score = (max(level for _, level, _ in eligible), max(hp for _, _, hp in eligible), -distance)
                     if best is None or score > best[0]:
                         best = (score, current)
             for waypoint in self.maps.get(current, []):

@@ -234,7 +234,12 @@ class Handler(BaseHTTPRequestHandler):
             elif parts == ["api", "bots"]:
                 self._json(200, MANAGER.all())
             elif len(parts) == 3 and parts[:2] == ["api", "bots"]:
-                self._json(200, MANAGER.get(parts[2]).snapshot(include_logs=True))
+                bot = MANAGER.get(parts[2])
+                try:
+                    bot.request_pet_info()
+                except OSError:
+                    pass  # Keep the dashboard available while the bot reconnects.
+                self._json(200, bot.snapshot(include_logs=True))
             elif len(parts) == 4 and parts[:2] == ["api", "bots"] and parts[3] == "preview":
                 self._json(200, MANAGER.get(parts[2]).preview())
             elif parts == ["api", "health"]:

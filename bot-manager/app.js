@@ -899,6 +899,7 @@ function showTab(tab) {
   closeItemInspector();
   activeTab = tab;
   $('preview-section').hidden = tab !== 'preview';
+  $('pet-section').hidden = !['overview', 'character', 'preview'].includes(tab);
   syncPreview();
   document.querySelectorAll('[data-tab]').forEach(button => button.classList.toggle('active', button.dataset.tab === tab));
   $('summary-section').hidden = tab !== 'overview';
@@ -964,10 +965,35 @@ function populateConfig(bot) {
   $('trade-notice').textContent = '';
 }
 
+function renderPet(bot) {
+  const pet = bot.pet || {}, loaded = pet.available === true && pet.max_hp !== undefined;
+  const live = bot.status === 'running';
+  const states = ['Theo sư phụ', 'Bảo vệ', 'Tấn công', 'Về nhà', 'Hợp thể'];
+  const number = value => Number(value || 0).toLocaleString('vi-VN');
+  $('pet-stats').hidden = !loaded;
+  fill('pet-name', loaded ? pet.name : '—');
+  fill('pet-status', loaded ? `${pet.hp <= 0 ? 'Đã gục · ' : ''}${states[pet.status] || '—'}`
+    : pet.available === false ? 'Chưa có đệ tử' : 'Chưa có dữ liệu');
+  fill('pet-message', pet.available === false ? 'Nhân vật chưa có đệ tử.' : !loaded
+    ? live ? 'Đang chờ chỉ số đệ tử từ server…' : ['connecting', 'reconnecting'].includes(bot.status)
+      ? 'Chờ bot kết nối để tải chỉ số đệ tử…' : 'Chạy bot để tải chỉ số đệ tử.'
+    : live ? 'Tự cập nhật khoảng 5 giây khi đang xem bot.' : 'Bot chưa kết nối · Chỉ số lần cuối đã nhận.');
+  if (!loaded) return;
+  for (const key of ['power', 'potential', 'damage', 'defense']) fill(`pet-${key}`, number(pet[key]));
+  fill('pet-critical', `${number(pet.critical)}%`);
+  fill('pet-stamina', `${number(pet.stamina)} / ${number(pet.max_stamina)}`);
+  fill('pet-level', pet.level);
+  for (const [key, label] of [['hp', 'HP'], ['mp', 'KI']]) {
+    fill(`pet-${key}`, `${label} ${number(pet[key])} / ${number(pet[`max_${key}`])}`);
+    $(`pet-${key}-bar`).style.width = `${pet[`max_${key}`] > 0 ? Math.max(0, Math.min(100, pet[key] / pet[`max_${key}`] * 100)) : 0}%`;
+  }
+}
+
 function renderDetail(bot) {
   const changedBot = rendered !== bot.id;
   if (changedBot) { selectedBagItems.clear(); itemSelectionMode = false; inspectedItem = null; rendered = bot.id; logVersion = aiVersion = null; $('event-log').scrollTop = 0; populateConfig(bot); showTab('overview'); }
   fill('detail-name', bot.name);
+  renderPet(bot);
   const avatar = $('character-avatar');
   const avatarFallback = $('character-avatar-fallback');
   const avatarId = Number(bot.avatar_id);
