@@ -417,6 +417,39 @@ public class CombatSkillRegressionTest extends nro.support.ItemTestCase {
         assertEquals(1, p.deaths); assertTrue(p.isDie()); assertFalse(p.playerSkill.prepareTuSat);
         skills.handleTuSat(p, s); assertEquals(1, p.deaths);
     }
+    @Test public void suicideUsesUntransformedHpWithFusionAndHpBuffsAtEveryMonkeyLevel() {
+        for (int level = 0; level <= 7; level++) {
+            CombatPlayer p = player(); p.isBoss = true; p.gender = 2;
+            p.nPoint = new NPoint(p); p.nPoint.hpg = p.nPoint.mpg = 1000;
+            Pet pet = pet(p); pet.isBoss = true; pet.status = Pet.FUSION;
+            p.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+            p.itemTime.isUseBoHuyet = true;
+            p.effectSkill.isMonkey = level > 0; p.effectSkill.levelMonkey = (byte) level;
+            p.nPoint.calPoint(); p.nPoint.hp = p.nPoint.hpMax;
+            int transformedHp = p.nPoint.hp;
+            assertEquals(level == 0 ? 4000 : 4000 + (level + 3) * 200, transformedHp);
+            assertEquals(4000, p.nPoint.getHpMaxWithoutMonkey());
+            assertEquals(transformedHp, p.nPoint.hpMax);
+            assertEquals(transformedHp, p.nPoint.hp);
+            Player target = player(); target.nPoint.hp = target.nPoint.hpMax = 10000;
+            Skill s = select(p, Skill.TU_SAT, 3); p.playerSkill.prepareTuSat = true;
+            skills.handleTuSat(p, s);
+            assertEquals(8000, target.nPoint.hp);
+            arena.removePlayer(p); arena.removePlayer(pet); arena.removePlayer(target);
+        }
+    }
+    @Test public void suicideExcludesMonkeyHpEvenWhenTransformedHpIsCapped() {
+        CombatPlayer p = player(); p.isBoss = true; p.gender = 2;
+        p.nPoint = new NPoint(p); p.nPoint.hpg = 1_500_000_000; p.nPoint.mpg = 1000;
+        p.effectSkill.isMonkey = true; p.effectSkill.levelMonkey = 7;
+        p.nPoint.calPoint(); p.nPoint.hp = p.nPoint.hpMax;
+        assertEquals(Integer.MAX_VALUE, p.nPoint.hpMax);
+        assertEquals(1_500_000_000, p.nPoint.getHpMaxWithoutMonkey());
+        Player target = player(); target.nPoint.hp = target.nPoint.hpMax = 1_000_000_000;
+        Skill s = select(p, Skill.TU_SAT, 3); p.playerSkill.prepareTuSat = true;
+        skills.handleTuSat(p, s);
+        assertEquals(250_000_000, target.nPoint.hp);
+    }
     @Test public void kaiokenHighHpCostAndManaReductionDoNotOverflow() {
         Player p = player(); p.nPoint.hp = p.nPoint.hpMax = Integer.MAX_VALUE;
         p.nPoint.mp = p.nPoint.mpMax = Integer.MAX_VALUE; p.setClothes.kaio = 5;

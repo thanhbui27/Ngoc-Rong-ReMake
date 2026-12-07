@@ -424,12 +424,7 @@ public class SkillService {
         player.playerSkill.prepareTuSat = false;
         int rangeBom = SkillUtil.getRangeBom(skill.point);
         rangeBom += (int) ((long) rangeBom * player.setClothes.getCadicMExplosionRangeBonus() / 100);
-        int dame = player.nPoint.hpMax;
-        if (player.effectSkill.isMonkey) {
-            dame = (int) (dame / 2.4);
-        } else {
-            dame /= 2;
-        }
+        int dame = player.nPoint.getHpMaxWithoutMonkey() / 2;
         dame = (int) Math.min(Integer.MAX_VALUE,
                 (long) dame * (100L + player.setClothes.getCadicMExplosionDamageBonus()) / 100L);
         for (Mob mob : new ArrayList<>(player.zone.mobs)) {
@@ -648,7 +643,8 @@ public class SkillService {
         dameHit = Math.max(0, Math.min(hpBefore, dameHit));
         int pstDamage = dameHit;
         if (shieldedBeforeHit && dameHit > 0 && attackDamage > dameHit) {
-            int rawIncoming = plInjure.isBoss ? attackDamage / 2 : attackDamage;
+            int rawIncoming = plInjure.isBoss && !SkillUtil.ignoresBossDamageHalving(plAtt)
+                    ? attackDamage / 2 : attackDamage;
             int preShieldDamage = plInjure.nPoint.subDameInjureWithDeff(rawIncoming, plAtt);
             if (plInjure.nPoint.tlGiamst > 0) {
                 preShieldDamage -= plInjure.nPoint.calPercent(preShieldDamage, Math.min(100, plInjure.nPoint.tlGiamst));

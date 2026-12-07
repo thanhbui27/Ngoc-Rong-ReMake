@@ -475,7 +475,7 @@ public class TournamentDungeonRegressionTest extends nro.support.ItemTestCase {
         void target(Player player) { plAttack = player; targetCountChangePlayerAttack = 100; countChangePlayerAttack = 0; }
     }
 
-    @Test public void superBrolySpecialSkillsKeepFullDamageBeforeDefense() {
+    @Test public void allBossesKeepFullSpecialSkillDamageBeforeDefense() {
         Zone arena = zone(0);
         Player attacker = player(1, arena, null);
         Skill skill = new Skill();
@@ -483,7 +483,8 @@ public class TournamentDungeonRegressionTest extends nro.support.ItemTestCase {
         attacker.playerSkill.skillSelect = skill;
         for (Boss boss : new Boss[] { new ScriptedBroly(0), new LoveBoss() }) {
             boss.zone = arena;
-            for (int bossType : new int[] { BossFactory.SUPER_BROLY, BossFactory.SUPER_BROLY_RED }) {
+            for (int bossType : new int[] { BossFactory.SUPER_BROLY, BossFactory.SUPER_BROLY_RED,
+                    BossFactory.BILL, BossFactory.KUKU, BossFactory.FIDE_DAI_CA_1 }) {
                 boss.bossType = bossType;
                 boss.nPoint.hp = boss.nPoint.hpMax = 1_000_000;
                 boss.nPoint.def = 100;
@@ -501,8 +502,9 @@ public class TournamentDungeonRegressionTest extends nro.support.ItemTestCase {
         otherBoss.bossType = BossFactory.BILL;
         otherBoss.nPoint.hp = otherBoss.nPoint.hpMax = 1_000_000;
         otherBoss.nPoint.def = 100;
-        skill.template.id = Skill.TU_SAT;
+        attacker.playerSkill.skillSelect = null;
         assertEquals(400, otherBoss.injured(attacker, 1000, true, false));
+        assertEquals(400, otherBoss.injured(null, 1000, true, false));
     }
 
     @Test public void transformedBrolyRespawnsAsBrolyAndRemovesOldCompanion() {

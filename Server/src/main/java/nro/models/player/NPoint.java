@@ -597,143 +597,153 @@ public class NPoint {
     }
 
     private void setHpMax() {
+        this.hpMax = calculateHpMax(true);
+    }
+
+    public int getHpMaxWithoutMonkey() {
+        // Recalculate: fusion adds HP and transformed HP may already be capped.
+        return this.player.effectSkill.isMonkey ? calculateHpMax(false) : this.hpMax;
+    }
+
+    private int calculateHpMax(boolean includeMonkey) {
         long baseHp = (long) this.hpg + this.hpAdd;
-        this.hpMax = clampStat(addOptionPercent(baseHp, sumOptionPercent(this.tlHp)));
+        int hpMax = clampStat(addOptionPercent(baseHp, sumOptionPercent(this.tlHp)));
 
         if (player.DH1) {
-            addHpMax(calPercent(this.hpMax, player.ChiSoHP_1));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, player.ChiSoHP_1));
         }
         if (player.DH2) {
-            addHpMax(calPercent(this.hpMax, player.ChiSoHP_2));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, player.ChiSoHP_2));
         }
         if (player.DH3) {
-            addHpMax(calPercent(this.hpMax, player.ChiSoHP_3));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, player.ChiSoHP_3));
         }
         if (player.DH4) {
-            addHpMax(calPercent(this.hpMax, player.ChiSoHP_4));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, player.ChiSoHP_4));
         }
         if (player.DH5) {
-            addHpMax(calPercent(this.hpMax, player.ChiSoHP_5));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, player.ChiSoHP_5));
         }
 
         // set nappa
         if (this.player.setClothes.nappa == 5) {
-            this.hpMax = clampStat((long) this.hpMax * 2L);
+            hpMax = clampStat((long) hpMax * 2L);
         }
         if (this.player.setClothes.cadicM >= 2) {
-            this.hpMax = clampStat((long) this.hpMax * 110L / 100L);
+            hpMax = clampStat((long) hpMax * 110L / 100L);
         }
         // ngọc rồng đen 2 sao
         if (this.player.rewardBlackBall.timeOutOfDateReward[1] > System.currentTimeMillis()) {
-            addHpMax(calPercent(this.hpMax, RewardBlackBall.R2S));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, RewardBlackBall.R2S));
         }
         // BIẾN HÌNH
         if (this.player.effectSkill.isBienHinh) {
             if (!this.player.isPet || (this.player.isPet
                     && ((Pet) this.player).status != Pet.FUSION)) {
                 int percent = SkillUtil.getPercentHpMonkey(player.effectSkill.levelBienHinh);
-                addHpMax(calPercent(this.hpMax, percent));
+                hpMax = addHpMax(hpMax, calPercent(hpMax, percent));
             }
         }
         // khỉ
-        if (this.player.effectSkill.isMonkey) {
+        if (includeMonkey && this.player.effectSkill.isMonkey) {
             if (!this.player.isPet || (this.player.isPet
                     && ((Pet) this.player).status != Pet.FUSION)) {
                 int percent = SkillUtil.getPercentHpMonkey(player.effectSkill.levelMonkey);
-                addHpMax(calPercent(this.hpMax, percent));
+                hpMax = addHpMax(hpMax, calPercent(hpMax, percent));
             }
         }
         /// bông tai cấp 2
         if (this.player.isPet && ((Pet) this.player).isMabu
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
-            addHpMax(calPercent(this.hpMax, 10));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 10));
         }
         /// Đệ vip
         if (this.player.isPet && ((Pet) this.player).isBulo
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
-            addHpMax(calPercent(this.hpMax, 20));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 20));
         }
         if (this.player.isPet && ((Pet) this.player).isCellBao
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
-            addHpMax(calPercent(this.hpMax, 40));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 40));
         }
         if (this.player.isPet && ((Pet) this.player).isBillNhi
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
-            addHpMax(calPercent(this.hpMax, 30));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 30));
         }
         if (this.player.isPet && ((Pet) this.player).isFideTrau
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
-            addHpMax(calPercent(this.hpMax, 30));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 30));
         }
         /// end
         // bông tai cấp 1
         if (this.player.isPet && ((Pet) this.player).isMabu
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA) {
-            addHpMax(calPercent(this.hpMax, 10));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 10));
         }
         if (this.player.isPet && ((Pet) this.player).isBulo
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA) {
-            addHpMax(calPercent(this.hpMax, 20));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 20));
         }
         if (this.player.isPet && ((Pet) this.player).isCellBao
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA) {
-            addHpMax(calPercent(this.hpMax, 40));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 40));
         }
         if (this.player.isPet && ((Pet) this.player).isBillNhi
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA) {
-            addHpMax(calPercent(this.hpMax, 30));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 30));
         }
         if (this.player.isPet && ((Pet) this.player).isFideTrau
                 && ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA) {
-            addHpMax(calPercent(this.hpMax, 30));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 30));
         }
         // phù
         if (this.player.zone != null && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
-            this.hpMax = clampStat((long) this.hpMax * (this.player.effectSkin.xHPKI));
+            hpMax = clampStat((long) hpMax * (this.player.effectSkin.xHPKI));
         }
         // +hp đệ
         if (this.player.fusion.typeFusion != ConstPlayer.NON_FUSION) {
-            addHpMax(this.player.pet.nPoint.hpMax);
+            hpMax = addHpMax(hpMax, this.player.pet.nPoint.hpMax);
         }
         // huýt sáo
         if (!this.player.isPet
                 || (this.player.isPet
                         && ((Pet) this.player).status != Pet.FUSION)) {
             if (this.player.effectSkill.tiLeHPHuytSao != 0) {
-                addHpMax(calPercent(this.hpMax, this.player.effectSkill.tiLeHPHuytSao));
+                hpMax = addHpMax(hpMax, calPercent(hpMax, this.player.effectSkill.tiLeHPHuytSao));
             }
         }
         // bổ huyết
         if (this.player.itemTime != null && this.player.itemTime.isUseBoHuyet) {
-            this.hpMax = clampStat((long) this.hpMax * (2));
+            hpMax = clampStat((long) hpMax * (2));
         }
         // bổ huyết 2
         if (this.player.itemTime != null && this.player.itemTime.isUseBoHuyet2) {
-            addHpMax(calPercent(hpMax, 120));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 120));
         }
-        addHpMax(-calPercent(this.hpMax, hpKiReductionPercent));
+        hpMax = addHpMax(hpMax, -calPercent(hpMax, hpKiReductionPercent));
         if (this.player.zone != null && MapService.gI().isMapCold(this.player.zone.map)
                 && !this.isKhongLanh) {
-            this.hpMax /= 2;
+            hpMax /= 2;
         }
         if (!player.isBoss) {
             Attribute at = ServerManager.gI().getAttributeManager().find(ConstAttribute.HP);
             if (at != null && !at.isExpired()) {
-                addHpMax(calPercent(hpMax, at.getValue()));
+                hpMax = addHpMax(hpMax, calPercent(hpMax, at.getValue()));
             }
         }
         if (this.player.itemTime != null) {
             if (this.player.itemTime.isUseBanhTet) {
-                addHpMax(calPercent(hpMax, 20));
+                hpMax = addHpMax(hpMax, calPercent(hpMax, 20));
             }
         }
         if (player.getBuff() == Buff.BUFF_HP) {
-            addHpMax(calPercent(hpMax, 20));
+            hpMax = addHpMax(hpMax, calPercent(hpMax, 20));
         }
+        return hpMax;
     }
 
-    private void addHpMax(long bonus) {
-        this.hpMax = clampStat((long) this.hpMax + bonus);
+    private int addHpMax(int hpMax, long bonus) {
+        return clampStat((long) hpMax + bonus);
     }
 
     // (hp sư phụ + hp đệ tử ) + 15%

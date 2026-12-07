@@ -476,14 +476,8 @@ public abstract class Boss extends Player implements BossInterface {
                 this.chat("Xí hụt");
                 return 0;
             }
-            int skillId = plAtt != null && plAtt.playerSkill != null && plAtt.playerSkill.skillSelect != null
-                    && plAtt.playerSkill.skillSelect.template != null
-                    ? plAtt.playerSkill.skillSelect.template.id : -1;
-            boolean superBrolySpecialSkill = (bossType == BossFactory.SUPER_BROLY
-                    || bossType == BossFactory.SUPER_BROLY_RED)
-                    && (skillId == Skill.TU_SAT || skillId == Skill.QUA_CAU_KENH_KHI
-                    || skillId == Skill.MAKANKOSAPPO);
-            damage = this.nPoint.subDameInjureWithDeff(superBrolySpecialSkill ? damage : damage / 2, plAtt);
+            damage = this.nPoint.subDameInjureWithDeff(
+                    SkillUtil.ignoresBossDamageHalving(plAtt) ? damage : damage / 2, plAtt);
             if (!piercing && effectSkill.isShielding) {
                 if (damage > nPoint.hpMax) {
                     EffectSkillService.gI().breakShield(this);
