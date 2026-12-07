@@ -47,6 +47,8 @@ def valid_config(raw: dict) -> BotConfig:
         heal_item = int(raw.get("heal_item") or 0)
         shop_map = int(raw.get("shop_map") if raw.get("shop_map") not in (None, "") else -1)
         farm_map = int(raw.get("farm_map") if raw.get("farm_map") not in (None, "") else -1)
+        pet_x = int(raw.get("pet_x") if raw.get("pet_x") not in (None, "") else -1)
+        pet_y = int(raw.get("pet_y") if raw.get("pet_y") not in (None, "") else -1)
         shop_npc = int(raw.get("shop_npc") or -1)
         shop_menu = int(raw.get("shop_menu") or 0)
         shop_item = int(raw.get("shop_item") or 0)
@@ -70,11 +72,21 @@ def valid_config(raw: dict) -> BotConfig:
         raise ValueError("Tự tạo tài khoản yêu cầu tên đăng nhập 4–18 ký tự")
     if auto_register and not 5 <= len(password) <= 18:
         raise ValueError("Tự tạo tài khoản yêu cầu mật khẩu 5–18 ký tự")
-    if mode not in ("auto", "farm", "ai") or stat not in ("balanced", "attack", "hp", "mp", "def", "off"):
+    if mode not in ("auto", "farm", "pet", "ai") or stat not in ("balanced", "attack", "hp", "mp", "def", "off"):
         raise ValueError("Chế độ bot hoặc cộng chỉ số không hợp lệ")
+    if not -1 <= pet_x <= 32767 or not -1 <= pet_y <= 32767:
+        raise ValueError("Tọa độ up đệ không hợp lệ")
+    if mode == "pet":
+        if farm_map < 0 or pet_x < 0 or pet_y < 1:
+            raise ValueError("Up đệ cần chọn map và tọa độ X ≥ 0, Y ≥ 1; có thể chọn điểm trên Preview")
+        terrain = ROOT.parent / "Server/resources/map" / str(farm_map)
+        if terrain.is_file():
+            size = terrain.read_bytes()[:2]
+            if len(size) == 2 and (pet_x >= size[0] * 24 or pet_y >= size[1] * 24):
+                raise ValueError("Điểm up đệ nằm ngoài map đã chọn")
     return BotConfig(name, username, password, host, port, mode, stat,
                      heal_item, shop_map, shop_npc, shop_menu, shop_item, shop_min,
-                     shop_target, trade_partner, auto_register, gender, farm_map)
+                     shop_target, trade_partner, auto_register, gender, farm_map, pet_x, pet_y)
 
 
 def valid_batch(raw: dict) -> list[BotConfig]:
@@ -105,7 +117,7 @@ def valid_batch(raw: dict) -> list[BotConfig]:
 
 
 def valid_config_update(current: BotConfig, raw: dict) -> BotConfig:
-    allowed = {"mode", "stat", "gender", "farm_map", "heal_item", "shop_map", "shop_npc", "shop_menu",
+    allowed = {"mode", "stat", "gender", "farm_map", "pet_x", "pet_y", "heal_item", "shop_map", "shop_npc", "shop_menu",
                "shop_item", "shop_min", "shop_target", "trade_partner"}
     unknown = set(raw) - allowed
     if unknown:

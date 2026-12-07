@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from protocol import ItemMap, Reader, Wire, java_utf, parse_actor, parse_clan, parse_item_update, parse_map, parse_part_update, parse_player, parse_shop, parse_stats, parse_task, read_items
+from protocol import ItemMap, Reader, Wire, java_utf, parse_actor, parse_clan, parse_item_update, parse_map, parse_part_update, parse_pet_info, parse_player, parse_shop, parse_stats, parse_task, read_items
 from movement import MovementUtility
 from routes import Routes
 from storage import ConfigStore
@@ -156,6 +156,8 @@ class BotConfig:
     auto_register: bool = True
     gender: int = 0
     farm_map: int = -1
+    pet_x: int = -1
+    pet_y: int = -1
 
 
 class BotRunner:
@@ -191,6 +193,10 @@ class BotRunner:
         self._last_attack: dict = {}
         self._actors: dict[int, dict] = {}
         self._pet_follow: dict | None = None
+        self.pet: dict = {}
+        self._pet_info_due = 0.0
+        self._pet_status_due = 0.0
+        self._pet_training = False
         self._back_id = 255
         self.aura_id = self.set_effect_id = self.hat_id = -1
         self.zone = -1
@@ -364,6 +370,8 @@ class BotRunner:
                 "stat": self.config.stat, "auto_register": self.config.auto_register,
                 "farm_map": self.config.farm_map,
                 "farm_map_name": ROUTES.map_names.get(self.config.farm_map, ""),
+                "pet_x": self.config.pet_x, "pet_y": self.config.pet_y,
+                "pet": dict(self.pet),
                 "create_gender": self.config.gender, "gender": self.gender,
                 "head_id": self.head_id, "avatar_id": ROUTES.avatar_by_head.get(self.head_id, -1),
                 "character_layers": ROUTES.character_layers(self.head_id, self.gender, self.worn_details, self.appearance, self._item_catalog),
@@ -511,6 +519,8 @@ class BotRunner:
                 "back": self._back_id, "back_frames": self._item_catalog.get("flags", {}).get(self._back_id, []),
                 "aura": self.aura_id, "set_effect": self.set_effect_id, "hat": self.hat_id,
                 "pet_follow": dict(self._pet_follow) if self._pet_follow else None,
+                "pet_training_point": ({"x": self.config.pet_x, "y": self.config.pet_y}
+                                       if self.config.mode == "pet" and self.config.farm_map == self.map_id else None),
                 "equipment": [{"slot": slot, "id": item["id"],
                                "name": self._item_catalog["items"].get(item["id"], {}).get("name", ROUTES.item_names.get(item["id"], "")),
                                "type": self._item_catalog["items"].get(item["id"], {}).get("type", ROUTES.item_types.get(item["id"], -1)),
@@ -1196,6 +1206,9 @@ class BotRunner:
 
     def _reset_session(self) -> None:
         self._clear_preview()
+        self.pet = {}
+        self._pet_info_due = self._pet_status_due = 0
+        self._pet_training = False
         self._ready = self._client_ok = self._finish_sent = False
         self._auth_phase = ""
         self._registration_checked = False
@@ -1368,6 +1381,12 @@ class BotRunner:
                     self._item_catalog["options"].update(options)
             elif command == -30:
                 self._subcommand(payload)
+            elif command == -107:
+                kind = reader.u8()
+                if kind == 2:
+                    self.pet = dict(parse_pet_info(reader), available=True)
+                elif kind in (0, 1):
+                    self.pet = {"available": bool(kind)}
             elif command == -103 and reader.u8() == 1:
                 actor_id, flag = reader.i32(), reader.u8()
                 if actor_id == self.player_id:
@@ -2027,6 +2046,9 @@ class BotRunner:
         if now < self._next_action:
             return
         self._next_action = now + 0.8
+        if self._pet_training and self.config.mode != "pet":
+            self._send(-108, b"\x00")  # Follow again when training is disabled.
+            self._pet_training = False
         if self._pending_item_action:
             if now < self._pending_item_action["deadline"]:
                 return
@@ -2063,10 +2085,11 @@ class BotRunner:
             return
         if self._filtering and self._filter_bag_step():
             return
-        if self._store_full_bag_step(now):
-            return
-        if self._auto_filter_full_bag(now):
-            return
+        if self.config.mode != "pet":
+            if self._store_full_bag_step(now):
+                return
+            if self._auto_filter_full_bag(now):
+                return
         if self._skip_quest_id is not None:
             if self.task.get("task_id") != self._skip_quest_id:
                 self._skip_quest_id = None
@@ -2095,7 +2118,7 @@ class BotRunner:
             self.log(self.error, "error")
             self.set_action(self.error)
             return
-        doing_quest = self.config.mode != "farm" and not (self.config.mode == "ai" and self._ai_goal == "farm")
+        doing_quest = self.config.mode not in ("farm", "pet") and not (self.config.mode == "ai" and self._ai_goal == "farm")
         needs_potential_for_quest = doing_quest and self.task.get("task_id") == 3 and self.task.get("index") == 0
         needs_attack_for_quest = (doing_quest and self.task.get("task_id") == 29
                                   and self.task.get("index") == 0 and self.base_damage < 10000)
@@ -2125,6 +2148,9 @@ class BotRunner:
             self._send(-43, bytes([0, 1, self.bag_slots[self.config.heal_item]]))
             self._next_heal = now + 10
             self.set_action(f"Dùng vật phẩm hồi phục {self.config.heal_item}")
+            return
+        if self.config.mode == "pet":
+            self._train_pet(now)
             return
         if self._equip_starter_gear(now):
             return
@@ -2231,6 +2257,40 @@ class BotRunner:
                              "template": template, "target": target.mob_id, "at": now}
         self._skill_ready_at[template] = now + max(0.12, skill["cool_down"] / 1000 + 0.025)
         self.set_action(f"Đang đánh quái {mob_name} (ID {target.mob_id}, HP {target.hp})")
+
+    def _train_pet(self, now: float) -> None:
+        self._focused_mob = None
+        self._quest_target_templates.clear()
+        if now >= self._pet_info_due:
+            self._send(-107)
+            self._pet_info_due = now + 5
+        if self.pet.get("available") is False:
+            self.set_action("Up đệ: nhân vật chưa có đệ tử")
+            return
+        if self.pet.get("status") == 4:
+            self.set_action("Up đệ: hãy tách hợp thể trước khi luyện")
+            return
+        target = self.config.farm_map
+        x, y = self.config.pet_x, self.config.pet_y
+        if target < 0 or x < 0 or y < 1:
+            self.set_action("Up đệ: hãy chọn map và điểm đứng trong Cấu hình hoặc Preview")
+            return
+        if self.map_id != target:
+            self._travel_to(target, now)
+            return
+        if (self.x, self.y) != (x, y):
+            self._move_towards(x, y)
+            self.set_action(f"Đến điểm up đệ ({x}, {y}) tại {self._map_label(target)}")
+            return
+        if "status" not in self.pet:
+            self.set_action("Up đệ: chờ thông tin đệ tử từ server")
+            return
+        self._pet_training = True
+        if self.pet["status"] != 2 and now >= self._pet_status_due:
+            self._send(-108, b"\x02")  # Server controls the disciple's own attacks.
+            self._pet_status_due = now + 5
+        self.set_action(f"Đứng up đệ tại ({x}, {y}) · {self._map_label(target)}"
+                        if self.pet.get("hp", 0) > 0 else "Up đệ: đứng chờ đệ tử hồi sinh")
 
     def _farm_skill(self, now: float, basic_only: bool = False) -> dict | None:
         basic = (0, 2, 4)[min(max(self.gender, 0), 2)]
@@ -3664,7 +3724,7 @@ class BotCooperation:
 
     @staticmethod
     def _available(bot):
-        return (bot.status == "running" and bot._ready and bot.player_id > 0
+        return (bot.status == "running" and bot._ready and bot.player_id > 0 and bot.config.mode != "pet"
                 and not bot._stop.is_set()
                 and not bot._discarding and not bot._trade_phase and bot._skip_quest_id is None)
 
@@ -3957,6 +4017,10 @@ class BotManager:
                 bot._ai_shop_goal = None
             elif old.mode != "ai" and config.mode == "ai":
                 bot._ai_next = 0
+            if (old.mode, old.farm_map, old.pet_x, old.pet_y) != (config.mode, config.farm_map, config.pet_x, config.pet_y):
+                bot._focused_mob = None
+                bot._coop_order = None
+                bot._next_action = bot._pet_info_due = bot._pet_status_due = 0
         return bot
 
     def close(self) -> None:

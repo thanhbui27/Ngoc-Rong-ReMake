@@ -82,6 +82,9 @@ class BotPreview {
     this.hurt.clear();
     this.attack = null;
     this.camera = null;
+    this.viewport = null;
+    this.pickingPetPoint = false;
+    document.getElementById('preview-pet-point').setAttribute('aria-pressed', 'false');
     this.loading = false;
     this.nextFetch = 0;
     this.paused = false;
@@ -333,6 +336,18 @@ class BotPreview {
     c.restore();
   }
 
+  pointAt(clientX, clientY) {
+    const view = this.viewport, rect = this.canvas.getBoundingClientRect();
+    if (!view || !this.scene || !this.map || !this.animations?.collision
+        || view.mapId !== this.scene.map_id || !rect.width || !rect.height) return null;
+    const x = Math.round(((clientX - rect.left) * this.canvas.clientWidth / rect.width - view.offsetX) / view.zoom + view.x);
+    const y = Math.round(((clientY - rect.top) * this.canvas.clientHeight / rect.height - view.offsetY) / view.zoom + view.y);
+    if (x < 0 || y < 0 || x >= view.mapWidth || y >= view.mapHeight) return null;
+    const ground = Math.round(this.ground(x, Math.max(0, y - 12)));
+    if (ground < 1 || ground >= view.mapHeight) return null;
+    return {x, y: ground};
+  }
+
   draw() {
     const scene = this.scene, c = this.ctx;
     const width = Math.round(this.canvas.clientWidth), height = Math.round(this.canvas.clientHeight);
@@ -369,6 +384,9 @@ class BotPreview {
     this.camera.x += (wantedX - this.camera.x) * .22;
     this.camera.y += (wantedY - this.camera.y) * .22;
     const cameraX = this.camera.x, cameraY = this.camera.y;
+    this.viewport = {zoom, x:Math.round(cameraX), y:Math.round(cameraY), mapWidth, mapHeight,
+      offsetX:follow ? 0 : (width - mapWidth * zoom) / 2,
+      offsetY:follow ? 0 : (height - mapHeight * zoom) / 2, mapId:scene.map_id};
     c.save();
     if (!follow) c.translate((width - mapWidth * zoom) / 2, (height - mapHeight * zoom) / 2);
     c.scale(zoom, zoom);
@@ -393,6 +411,11 @@ class BotPreview {
       for (let y = 0; y < mapHeight; y += 48) { c.moveTo(0, y); c.lineTo(mapWidth, y); }
       c.stroke();
       this.label('Sơ đồ tọa độ · Chưa có địa hình map', mapWidth / 2, 20);
+    }
+    if (scene.pet_training_point) {
+      const point = scene.pet_training_point;
+      this.marker(point.x, point.y, '#64ffe4', 8);
+      this.label(`Điểm up đệ (${point.x}, ${point.y})`, point.x, point.y - 26, '#64ffe4');
     }
     for (const point of scene.waypoints) {
       const [x1, y1, x2, y2] = point.bounds;
@@ -596,7 +619,16 @@ function fill(id, value) { $(id).textContent = value ?? '—'; }
 function mapLabel(bot) { return bot.map_id >= 0 ? `${bot.map_name || 'Map'} (ID: ${bot.map_id})` : '—'; }
 
 function toggleFarmMap(form) {
-  form.querySelector('[data-farm-map]').hidden = form.elements.mode.value !== 'farm';
+  const pet = form.elements.mode.value === 'pet';
+  form.querySelector('[data-farm-map]').hidden = !pet && form.elements.mode.value !== 'farm';
+  form.querySelector('[data-farm-map] small').textContent = pet
+    ? 'Bot tới map đã chọn và giữ tọa độ bên dưới để đệ tự đánh. Map đặc biệt có thể cần điều kiện vào.'
+    : 'Bot tới map đã chọn, đánh quái phù hợp sức mạnh và chờ hồi sinh tại đó. Map đặc biệt có thể cần điều kiện vào.';
+  form.querySelector('[data-pet-position]').hidden = !pet;
+  for (const name of ['pet_x', 'pet_y']) {
+    form.elements[name].disabled = !pet;
+    form.elements[name].required = pet;
+  }
 }
 
 async function loadFarmMaps() {
@@ -675,6 +707,7 @@ function renderAiBotModes() {
       <select data-ai-bot-id="${esc(bot.id)}" aria-label="Chế độ ${esc(bot.name)}">
         <option value="auto" ${bot.mode === 'auto' ? 'selected' : ''}>Làm nhiệm vụ</option>
         <option value="farm" ${bot.mode === 'farm' ? 'selected' : ''}>Chỉ đánh quái</option>
+        <option value="pet" ${bot.mode === 'pet' ? 'selected' : ''}>Up đệ tại chỗ</option>
         <option value="ai" ${bot.mode === 'ai' ? 'selected' : ''}>Dùng AI</option>
       </select>
     </div>`).join('') : '<div class="empty-small">Chưa có bot</div>';
@@ -875,6 +908,42 @@ function showTab(tab) {
 }
 
 const botPreview = new BotPreview($('bot-preview'));
+$('preview-pet-point').onclick = () => {
+  botPreview.pickingPetPoint = !botPreview.pickingPetPoint;
+  $('preview-pet-point').setAttribute('aria-pressed', String(botPreview.pickingPetPoint));
+  if (botPreview.pickingPetPoint) $('preview-follow').checked = false;
+  fill('pet-point-notice', botPreview.pickingPetPoint
+    ? 'Bấm điểm trên map để lưu và bật up đệ. Điểm đứng được đặt xuống mặt đất gần đó.'
+    : 'Đã hủy chọn điểm.');
+};
+$('bot-preview').onclick = async event => {
+  if (!botPreview.pickingPetPoint || !selected || botPreview.id !== selected) return;
+  const point = botPreview.pointAt(event.clientX, event.clientY);
+  if (!point) { fill('pet-point-notice', 'Hãy chọn điểm có mặt đất trong map.'); return; }
+  const id = selected, map = botPreview.scene.map_id;
+  botPreview.pickingPetPoint = false;
+  $('preview-pet-point').setAttribute('aria-pressed', 'false');
+  try {
+    const bot = await request(`/api/bots/${id}/config`, {method:'POST',
+      body:JSON.stringify({mode:'pet', farm_map:map, pet_x:point.x, pet_y:point.y})});
+    if (selected !== id) return;
+    populateConfig(bot);
+    fill('pet-point-notice', `Đã lưu điểm up đệ (${point.x}, ${point.y}) tại map ${map}. Bot sẽ tới và giữ điểm đứng khi chạy.`);
+    await refresh();
+  } catch (error) { if (selected === id) fill('pet-point-notice', error.message); }
+};
+$('pet-current-position').onclick = () => {
+  const bot = bots.find(bot => bot.id === selected);
+  if (!bot || bot.map_id < 0 || bot.y < 1) { fill('config-notice', 'Bot cần vào map trước khi lấy vị trí.'); return; }
+  const form = $('config-form');
+  if (!Array.from(form.elements.farm_map.options).some(option => Number(option.value) === bot.map_id)) {
+    fill('config-notice', 'Hãy đưa bot tới map có quái trước khi chọn điểm up đệ.'); return;
+  }
+  form.elements.mode.value = 'pet'; form.elements.farm_map.value = bot.map_id;
+  form.elements.pet_x.value = bot.x; form.elements.pet_y.value = bot.y;
+  toggleFarmMap(form);
+  fill('config-notice', 'Đã lấy vị trí bot. Bấm Lưu cấu hình để bật up đệ tại đây.');
+};
 function syncPreview() {
   botPreview.watch(view === 'manage' && activeTab === 'preview' ? selected : null);
 }
@@ -884,9 +953,10 @@ function populateConfig(bot) {
   if (bot.farm_map >= 0 && !Array.from(form.elements.farm_map.options).some(option => Number(option.value) === bot.farm_map)) {
     form.elements.farm_map.add(new Option(`${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map})`, bot.farm_map));
   }
-  for (const key of ['mode','gender','stat','farm_map','heal_item','shop_map','shop_npc','shop_menu','shop_item','shop_min','shop_target','trade_partner']) {
+  for (const key of ['mode','gender','stat','farm_map','pet_x','pet_y','heal_item','shop_map','shop_npc','shop_menu','shop_item','shop_min','shop_target','trade_partner']) {
     const value = key === 'gender' ? bot.create_gender : bot[key];
-    form.elements[key].value = value ?? (key === 'stat' ? 'balanced' : key === 'farm_map' ? -1 : 0);
+    form.elements[key].value = key.startsWith('pet_') ? (value >= 0 ? value : '')
+      : value ?? (key === 'stat' ? 'balanced' : key === 'farm_map' ? -1 : 0);
   }
   toggleFarmMap(form);
   $('trade-form').elements.trade_partner.value = bot.trade_partner || '';
@@ -979,7 +1049,10 @@ function renderDetail(bot) {
   fill('quest-name', bot.task || 'Chưa có nhiệm vụ');
   fill('quest-step', bot.task_title ? `Bước ${bot.task_step + 1}: ${bot.task_title}${bot.task_count ? ` · ${bot.task_count}` : ''}` : 'Chưa có bước nhiệm vụ');
   const powerGoal = /Đạt\s+([\d.,]+)\s+triệu\s+sức mạnh/i.exec(bot.task_title || '');
-  if (bot.mode === 'farm') {
+  if (bot.mode === 'pet') {
+    $('quest-progress').hidden = true;
+    fill('quest-hint', `Up đệ tại ${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map}), điểm (${bot.pet_x}, ${bot.pet_y}). Sư phụ đứng yên để đệ tự đánh.`);
+  } else if (bot.mode === 'farm') {
     $('quest-progress').hidden = true;
     fill('quest-hint', bot.farm_map >= 0
       ? `Bot up tại ${bot.farm_map_name || 'Map'} (ID: ${bot.farm_map}), chọn quái phù hợp sức mạnh và chờ hồi sinh tại đây.`

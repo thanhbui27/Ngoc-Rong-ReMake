@@ -203,6 +203,18 @@ def read_items(reader: Reader, slots: dict[int, int] | None = None,
     return items
 
 
+def parse_pet_info(reader: Reader) -> dict:
+    """Service.showInfoPet for the manager's 2.3.1 client."""
+    reader.i16()  # avatar
+    read_items(reader)
+    reader.raw(20)  # base HP, KI, damage, defense, critical (version 231)
+    result = dict(hp=reader.i32(), max_hp=reader.i32(), mp=reader.i32(), max_mp=reader.i32(),
+                  damage=reader.i32(), name=reader.utf(), level=reader.utf(),
+                  power=reader.i64(), potential=reader.i64(), status=reader.u8(),
+                  stamina=reader.i16(), max_stamina=reader.i16())
+    return result
+
+
 def parse_part_update(payload: bytes) -> dict[int, dict]:
     """Read the part block in DataGame.updateData using the game's frame counts."""
     reader = Reader(payload)

@@ -576,6 +576,32 @@ class ProtocolTests(unittest.TestCase):
         batch = valid_batch(dict(raw, username_prefix="farm", start_number=1, count=2, farm_map=2))
         self.assertEqual([config.farm_map for config in batch], [2, 2])
 
+    def test_pet_training_position_validation_batch_and_persistence(self):
+        raw = dict(name="Pet", username="testuser", password="testpass", mode="pet",
+                   farm_map=1, pet_x="200", pet_y="200")
+        config = valid_config(raw)
+        self.assertEqual((config.pet_x, config.pet_y), (200, 200))
+        for changes in (dict(farm_map=-1), dict(pet_x=""), dict(pet_x=-2), dict(pet_x=32768),
+                        dict(pet_y=0), dict(pet_y="abc"), dict(pet_y=32767)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                valid_config(dict(raw, **changes))
+        batch = valid_batch(dict(raw, username_prefix="pet", count=2))
+        self.assertEqual([(b.mode, b.farm_map, b.pet_x, b.pet_y) for b in batch],
+                         [("pet", 1, 200, 200)] * 2)
+        with tempfile.TemporaryDirectory() as directory, patch.object(bot, "LOG_DIR", Path(directory) / "logs"):
+            store = ConfigStore(Path(directory) / "bots.dat")
+            manager = BotManager(store)
+            runner = manager.create(config)
+            manager.update_config(runner.id, valid_config_update(config, {"pet_x": "240", "pet_y": "216"}))
+            manager.close()
+            restored = BotManager(store)
+            try:
+                saved = restored.get(runner.id).snapshot()
+                self.assertEqual((saved["mode"], saved["farm_map"], saved["pet_x"], saved["pet_y"]),
+                                 ("pet", 1, 240, 216))
+            finally:
+                restored.close()
+
     def test_selected_farm_map_is_reached_before_fighting_or_picking_up_items(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(bot, "LOG_DIR", Path(directory)):
             runner = BotRunner(BotConfig("Farm", "testuser", "testpass", mode="farm", stat="off", farm_map=2))
@@ -2851,6 +2877,83 @@ class CombatTests(unittest.TestCase):
     def tick(self, now):
         self.clock.return_value = now
         self.runner._tick()
+
+    def test_disciple_packet_reads_presence_equipment_stats_and_status(self):
+        self.runner._packet(-107, b"\x00")
+        self.assertEqual(self.runner.pet, {"available": False})
+        self.runner._packet(-107, b"\x01")
+        self.assertTrue(self.runner.pet["available"])
+        equipment = struct.pack(">Bhi", 1, 0, 1) + java_utf("Áo") + java_utf("") + bytes([1]) + struct.pack(">HH", 47, 10)
+        payload = (b"\x02" + struct.pack(">h", 100) + equipment + struct.pack(">iiiii", 100, 200, 10, 5, 1)
+                   + struct.pack(">iiiii", 90, 100, 180, 200, 12) + java_utf("Đệ tử") + java_utf("Tân binh")
+                   + struct.pack(">qqBhh", 2000, 1000, 2, 900, 1000) + bytes(4))
+        self.runner._packet(-107, payload)
+        self.assertEqual(self.runner.pet["name"], "Đệ tử")
+        self.assertEqual((self.runner.pet["hp"], self.runner.pet["mp"], self.runner.pet["status"]), (90, 180, 2))
+        self.assertEqual(self.runner.snapshot()["pet"]["power"], 2000)
+
+    def test_pet_training_reaches_map_and_point_then_ignores_mobs_loot_and_quests(self):
+        runner = self.runner
+        runner.config.mode = "pet"; runner.config.farm_map = 2
+        runner.config.pet_x = runner.config.pet_y = 200
+        runner.pet = dict(available=True, status=0, hp=100)
+        runner._recovering = runner._recover_hp_target = True
+        runner.task = dict(task_id=12, index=0)
+        runner.mobs = {0: Mob(0, 1, 1, 100, 100, 100, 100, 5, 0)}
+        runner.items = {1: ItemMap(1, 13, 500, 300, -1)}
+        with patch.object(runner, "_travel_to") as travel, patch.object(runner, "_quest") as quest, \
+                patch.object(runner, "_cooperate") as cooperate, \
+                patch.object(runner, "_store_full_bag_step") as storage, \
+                patch.object(runner, "_auto_filter_full_bag") as filtering:
+            self.tick(100)
+            self.assertFalse(runner._recovering)
+            travel.assert_called_once_with(2, 100)
+            runner.map_id = 2
+            for now in range(101, 107):
+                self.tick(now)
+            self.assertEqual((runner.x, runner.y), (200, 200))
+            self.assertIn((-108, b"\x02"), self.sent)
+            runner.pet["status"] = 2
+            self.sent.clear()
+            self.tick(107)
+            self.assertFalse(any(command in (-7, -20, 34, 54, -108) for command, _ in self.sent))
+            quest.assert_not_called(); cooperate.assert_not_called()
+            storage.assert_not_called(); filtering.assert_not_called()
+            self.assertIsNone(runner._focused_mob)
+            self.assertEqual(runner.preview()["pet_training_point"], {"x": 200, "y": 200})
+            runner.x = 170  # A server correction or another action moved the master.
+            self.tick(108)
+            self.assertEqual((runner.x, runner.y), (200, 200))
+
+    def test_pet_training_waits_for_missing_or_fused_pet_without_fighting(self):
+        self.runner.config.mode = "pet"
+        self.runner.config.pet_x = self.runner.config.pet_y = 100
+        for pet in ({}, dict(available=False), dict(available=True, status=4)):
+            with self.subTest(pet=pet):
+                self.runner.pet = pet; self.runner._next_action = 0
+                self.sent.clear(); self.tick(100)
+                self.assertFalse(any(command in (-7, -108, 34, 54) for command, _ in self.sent))
+                self.assertIn("Up đệ", self.runner.action)
+
+    def test_pet_training_restores_follow_on_mode_change_and_resets_on_reconnect(self):
+        runner = self.runner
+        runner.config.mode = "pet"
+        runner.config.pet_x = runner.config.pet_y = 100
+        runner.pet = dict(available=True, status=2, hp=100)
+        self.tick(100)
+        self.assertTrue(runner._pet_training)
+        runner.player_id = 123
+        self.assertFalse(bot.BotCooperation._available(runner))
+        runner.config.mode = "farm"
+        self.assertTrue(bot.BotCooperation._available(runner))
+        self.tick(101)
+        self.assertIn((-108, b"\x00"), self.sent)
+        runner.config.mode = "pet"
+        runner._reset_session()
+        self.assertEqual(runner.pet, {})
+        self.assertEqual(runner._pet_info_due, 0)
+        self.assertFalse(runner._pet_training)
+        self.assertEqual((runner.config.farm_map, runner.config.pet_x, runner.config.pet_y), (1, 100, 100))
 
     def test_approaches_and_attacks_nearest_suitable_mob_in_one_tick(self):
         self.runner.mobs = {
