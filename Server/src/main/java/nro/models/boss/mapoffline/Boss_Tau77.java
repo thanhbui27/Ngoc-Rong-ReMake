@@ -234,6 +234,9 @@ public class Boss_Tau77 extends FutureBoss {
 
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
+        if (plAtt == null && piercing) {
+            return super.injured(null, damage, true, isMobAttack);
+        }
         if (plAtt != null && plAtt.id == idPlayerForNPC) {
             if (plAtt.playerTask.taskMain.id == 10 && plAtt.playerTask.taskMain.index == 1) {
                 int dame = 0;

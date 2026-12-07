@@ -27,7 +27,7 @@ public class Berushalloween extends FutureBoss {
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
         if (plAtt == null) {
-            return 0;
+            return piercing ? applyReflectedInjury(damage, 1) : 0;
         }
         if (!this.isDie()) {
             damage = 1;

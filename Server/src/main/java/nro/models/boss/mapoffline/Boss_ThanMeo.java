@@ -157,6 +157,9 @@ public class Boss_ThanMeo extends FutureBoss {
 
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
+        if (plAtt == null && piercing) {
+            return super.injured(null, Math.min(damage, 498), true, isMobAttack);
+        }
         if (plAtt != null && plAtt.id == super.idPlayerForNPC) {
             int dame = 0;
             if (this.isDie()) {

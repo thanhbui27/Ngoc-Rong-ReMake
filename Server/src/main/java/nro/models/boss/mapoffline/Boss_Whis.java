@@ -160,6 +160,9 @@ public class Boss_Whis extends FutureBoss {
 
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
+        if (plAtt == null && piercing) {
+            return super.injured(null, damage, true, isMobAttack);
+        }
         try {
             if (plAtt != null && plAtt.id == idPlayerForNPC) {
                 int dame = 0;

@@ -575,6 +575,7 @@ public class SkillService {
         int percentPST = plTarget.nPoint.tlPST;
         if (percentPST > 0 && dame > 0 && !plAtt.isDie()) {
             int damePST = (int) Math.min(Integer.MAX_VALUE, (long) dame * percentPST / 100);
+            damePST = Math.min(damePST, plAtt.nPoint.hp - 1);
             if (damePST <= 0) {
                 return;
             }
@@ -582,9 +583,6 @@ public class SkillService {
             try {
                 msg = new Message(56);
                 msg.writer().writeInt((int) plAtt.id);
-                if (damePST >= plAtt.nPoint.hp) {
-                    damePST = plAtt.nPoint.hp - 1;
-                }
                 damePST = plAtt.injured(null, damePST, true, false);
                 msg.writer().writeInt(plAtt.nPoint.hp);
                 msg.writer().writeInt(damePST);

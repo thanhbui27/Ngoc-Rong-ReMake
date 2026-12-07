@@ -163,6 +163,9 @@ public class Boss_NhanBan extends FutureBoss {
 
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
+        if (plAtt == null && piercing) {
+            return super.injured(null, damage, true, isMobAttack);
+        }
         try {
             if (plAtt != null && plAtt.id == super.idPlayerForNPC) {
                 int dame = 0;

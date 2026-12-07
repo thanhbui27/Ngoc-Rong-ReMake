@@ -159,6 +159,9 @@ public class Boss_ThuongDe extends FutureBoss {
 
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
+        if (plAtt == null && piercing) {
+            return super.injured(null, damage, true, isMobAttack);
+        }
         if (plAtt != null && plAtt.id == this.idPlayerForNPC) {
             int dame = 0;
             if (this.isDie()) {

@@ -49,7 +49,7 @@ public class Fu extends FutureBoss {
     @Override
     public int injured(Player plAtt, int damage, boolean piercing, boolean isMobAttack) {
         if (plAtt == null) {
-            return 0;
+            return piercing ? applyReflectedInjury(damage, 200_000) : 0;
         }
         if (!this.isDie()) {
             damage = plAtt.nPoint.applyFinalDamage(damage);

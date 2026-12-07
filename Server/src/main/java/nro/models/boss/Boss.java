@@ -511,6 +511,13 @@ public abstract class Boss extends Player implements BossInterface {
         }
     }
 
+    /** Preserve capped bosses' damage rules and reflection's nonlethal behavior. */
+    protected final int applyReflectedInjury(int damage, int cap) {
+        synchronized (nPoint) {
+            return applyInjury(Math.min(Math.min(damage, cap), Math.max(0, nPoint.hp - 1))).damage();
+        }
+    }
+
     public int injuredNotCheckDie(Player plAtt, int damage, boolean piercing) {
         return injuredWithoutBossDeath(plAtt, damage, piercing).damage();
     }

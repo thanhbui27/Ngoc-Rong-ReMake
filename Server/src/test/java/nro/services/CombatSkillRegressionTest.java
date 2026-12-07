@@ -484,6 +484,118 @@ public class CombatSkillRegressionTest extends nro.support.ItemTestCase {
         assertTrue(elapsed >= Integer.MAX_VALUE / 2L - 1000); assertTrue(elapsed <= Integer.MAX_VALUE / 2L + 1000);
         assertFalse(skills.canUseSkillWithCooldown(p));
     }
+    /** Skip boss startup/registration; exercise real damage overrides with offline player state. */
+    private nro.models.boss.Boss reflectionBoss(String name) throws Exception {
+        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) field.get(null);
+        var type = Class.forName("nro.models.boss." + name).asSubclass(nro.models.boss.Boss.class);
+        var boss = (nro.models.boss.Boss) unsafe.allocateInstance(type);
+        Player defaults = new Player();
+        for (Field member : Player.class.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(member.getModifiers())) continue;
+            member.setAccessible(true);
+            member.set(boss, member.get(defaults));
+        }
+        initialize(boss, arena);
+        boss.isBoss = true;
+        boss.nPoint.hp = boss.nPoint.hpMax = 10_000_000;
+        return boss;
+    }
+
+    @Test public void reflectionRespectsBossDamageRulesWithoutBorrowingTheDefendersSkillOrBonuses() throws Exception {
+        Method reflect = SkillService.class.getDeclaredMethod("phanSatThuong", Player.class, Player.class, int.class);
+        reflect.setAccessible(true);
+        Player defender = player();
+        defender.nPoint.tlPST = 50;
+        defender.nPoint.satThuongCuoi = 1000;
+        defender.nPoint.xuyenGiapChuong = 100;
+        select(defender, Skill.KAMEJOKO, 1);
+        String[] names = {
+            "NgucTu.Cumber", "NgucTu.SuperCumber", "Potaufeu.Boss_NhanBan",
+            "cell.SieuBoHung", "cell.XenBoHung", "cell.XenBoHung1",
+            "cell.XenBoHung2", "cell.XenBoHungHoanThien", "cell.XenCon",
+            "cell.XenCon1", "cell.XenCon2", "cell.XenCon3",
+            "cell.XenCon4", "cell.XenCon5", "cell.XenCon6",
+            "cell.XenMax", "chill.Chill", "chill.Chill2",
+            "cold.Cooler", "cold.Cooler2", "fide.FideDaiCa1",
+            "fide.FideDaiCa2", "fide.FideDaiCa3", "huydiet.Huydiet",
+            "huydiet.Thiensu", "mapoffline.Boss_MrPôPô", "mapoffline.Boss_Tau77",
+            "mapoffline.Boss_ThanMeo", "mapoffline.Boss_ThuongDe", "mapoffline.Boss_Whis",
+            "mapoffline.Boss_Yanjiro", "nappa.Kuku", "nappa.MapDauDinh",
+            "nappa.Rambo", "td.Berushalloween", "td.Bido",
+            "td.Bojack", "td.Brolykhoinguyen", "td.Bujin",
+            "td.Fu", "td.Kogu", "td.SuperBojack",
+            "td.Thodaica", "td.Zangya", "tieudoisatthu.So1",
+            "tieudoisatthu.So2", "tieudoisatthu.So3", "tieudoisatthu.So4",
+            "tieudoisatthu.TieuDoiTruong", "tieudoisatthunamek.So1namek", "tieudoisatthunamek.So2namek",
+            "tieudoisatthunamek.So3namek", "tieudoisatthunamek.So4namek", "tieudoisatthunamek.TieuDoiTruongnamek",
+            "robotsatthu.Android19", "robotsatthu.Android20",
+            "NguHanhSon.BatGioi", "NguHanhSon.NgoKhong", "boss_doanh_trai.TrungUyThep",
+            "boss_doanh_trai.TrungUyTrang", "boss_khi_gas_huy_diet.DrLychee", "cdrd.Saibamen",
+            "event.Beetle", "event.HoaHong", "event.NightLord", "event.Qilin",
+            "mabu_war.BuiBui_Tang2", "mabu_war.BuiBui_Tang3", "mabu_war.Calich_Tang5",
+            "mabu_war.Drabula_Tang1", "mabu_war.Drabula_Tang5", "mabu_war.Drabula_Tang6",
+            "mabu_war.Goku_Tang5", "mabu_war.Mabu_Tang6", "mabu_war.Yacon_Tang4",
+            "td.Onggianoel", "td.TuanLocEvent", "broly.Broly"
+        };
+        var cappedAtOne = java.util.Set.of("td.Berushalloween", "td.Bido", "td.Bojack", "td.Bujin", "td.Kogu",
+                "td.SuperBojack", "td.Thodaica", "td.Zangya", "tieudoisatthunamek.So1namek", "tieudoisatthunamek.So2namek",
+                "tieudoisatthunamek.So3namek", "tieudoisatthunamek.So4namek", "tieudoisatthunamek.TieuDoiTruongnamek");
+        var cappedAt498 = java.util.Set.of("mapoffline.Boss_ThanMeo", "mapoffline.Boss_MrPôPô", "mapoffline.Boss_Yanjiro");
+        for (String name : names) {
+            var boss = reflectionBoss(name);
+            try {
+                boss.effectSkill.isShielding = true;
+                boss.nPoint.tlNeDon = 100;
+                int expected = cappedAtOne.contains(name) ? 1 : cappedAt498.contains(name) ? 199 : switch (name) {
+                    case "td.Onggianoel", "td.TuanLocEvent" -> 0; // Event-specific immunity.
+                    case "NguHanhSon.BatGioi", "NguHanhSon.NgoKhong" -> 100_000;
+                    case "boss_doanh_trai.TrungUyThep" -> 185;
+                    case "event.Beetle", "event.NightLord" -> 23;
+                    case "event.HoaHong" -> 2;
+                    case "event.Qilin" -> 25_000;
+                    case "td.Fu", "td.Brolykhoinguyen", "mabu_war.Drabula_Tang5", "mabu_war.Drabula_Tang6",
+                            "mabu_war.Mabu_Tang6", "mabu_war.Yacon_Tang4" -> 37_000;
+                    case "robotsatthu.Android19", "robotsatthu.Android20", "boss_doanh_trai.TrungUyTrang",
+                            "boss_khi_gas_huy_diet.DrLychee", "cdrd.Saibamen", "mabu_war.BuiBui_Tang2",
+                            "mabu_war.BuiBui_Tang3", "mabu_war.Calich_Tang5", "mabu_war.Drabula_Tang1",
+                            "mabu_war.Goku_Tang5", "broly.Broly" -> 18_500;
+                    default -> 14_800;
+                };
+                reflect.invoke(skills, boss, defender, 74_000);
+                assertEquals(name, 10_000_000 - expected, boss.nPoint.hp);
+                boss.nPoint.hp = 1;
+                reflect.invoke(skills, boss, defender, 74_000);
+                assertEquals(name + " must remain alive at 1 HP", 1, boss.nPoint.hp);
+                if (name.startsWith("mapoffline.") || name.startsWith("Potaufeu.")) {
+                    boss.nPoint.hp = 10_000_000;
+                    assertEquals(name + " must still reject another player's direct attacks", 0,
+                            boss.injured(defender, 74_000, false, false));
+                }
+            } finally {
+                arena.removePlayer(boss);
+            }
+        }
+    }
+
+    @Test public void ramboAttacksAndActuallyLosesHpToFiftyPercentReflection() throws Exception {
+        var rambo = reflectionBoss("nappa.Rambo");
+        try {
+            Player defender = player();
+            defender.nPoint.hp = defender.nPoint.hpMax = 1_000_000;
+            defender.nPoint.tlPST = 50;
+            defender.typePk = ConstPlayer.PK_ALL;
+            ((FixedPoints)rambo.nPoint).damage = 74_000;
+            select(rambo, Skill.DRAGON, 1);
+            assertTrue(skills.useSkill(rambo, defender, null, null));
+            assertEquals(926_000, defender.nPoint.hp);
+            assertEquals(9_985_200, rambo.nPoint.hp); // 37k PST, then existing boss reductions.
+        } finally {
+            arena.removePlayer(rambo);
+        }
+    }
+
     @Test public void reflectionUsesActualLargeDamageWithoutOverflow() {
         Player p = player(), target = player(); target.typePk = ConstPlayer.PK_ALL;
         p.nPoint.hp = p.nPoint.hpMax = Integer.MAX_VALUE; target.nPoint.hp = target.nPoint.hpMax = Integer.MAX_VALUE;
