@@ -476,8 +476,7 @@ public abstract class Boss extends Player implements BossInterface {
                 this.chat("Xí hụt");
                 return 0;
             }
-            damage = this.nPoint.subDameInjureWithDeff(
-                    SkillUtil.ignoresBossDamageHalving(plAtt) ? damage : damage / 2, plAtt);
+            damage = this.nPoint.subDameInjureWithDeff(damage, plAtt);
             if (!piercing && effectSkill.isShielding) {
                 if (damage > nPoint.hpMax) {
                     EffectSkillService.gI().breakShield(this);

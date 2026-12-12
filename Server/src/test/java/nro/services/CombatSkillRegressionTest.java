@@ -503,6 +503,35 @@ public class CombatSkillRegressionTest extends nro.support.ItemTestCase {
         return boss;
     }
 
+    @Test public void bossDamageUsesFullAmountBeforeDefenseForNormalAndSpecialSkills() throws Exception {
+        Player attacker = player();
+        var boss = reflectionBoss("nappa.Kuku");
+        boss.nPoint.def = 100;
+        for (int skillId : new int[]{Skill.DRAGON, Skill.KAMEJOKO, Skill.TU_SAT,
+                Skill.MAKANKOSAPPO, Skill.QUA_CAU_KENH_KHI}) {
+            select(attacker, skillId, 1);
+            int hpBefore = boss.nPoint.hp;
+            // Kuku retains its separate 20% reduction, followed by 100 defense.
+            assertEquals(700, boss.injured(attacker, 1000, false, false));
+            assertEquals(hpBefore - 700, boss.nPoint.hp);
+        }
+    }
+
+    @Test public void shieldedBossReflectsDamageWithoutTheRemovedHalving() throws Exception {
+        Player attacker = player();
+        var boss = reflectionBoss("nappa.Kuku");
+        boss.typePk = ConstPlayer.PK_ALL;
+        boss.effectSkill.isShielding = true;
+        boss.nPoint.tlPST = 50;
+        attacker.nPoint.hp = attacker.nPoint.hpMax = 500_000;
+        ((FixedPoints)attacker.nPoint).damage = 100_000;
+        select(attacker, Skill.DRAGON, 1);
+        assertTrue(skills.useSkill(attacker, boss, null, null));
+        assertEquals(9_999_999, boss.nPoint.hp);
+        assertTrue(boss.effectSkill.isShielding);
+        assertEquals(450_000, attacker.nPoint.hp);
+    }
+
     @Test public void reflectionRespectsBossDamageRulesWithoutBorrowingTheDefendersSkillOrBonuses() throws Exception {
         Method reflect = SkillService.class.getDeclaredMethod("phanSatThuong", Player.class, Player.class, int.class);
         reflect.setAccessible(true);
@@ -548,20 +577,20 @@ public class CombatSkillRegressionTest extends nro.support.ItemTestCase {
             try {
                 boss.effectSkill.isShielding = true;
                 boss.nPoint.tlNeDon = 100;
-                int expected = cappedAtOne.contains(name) ? 1 : cappedAt498.contains(name) ? 199 : switch (name) {
+                int expected = cappedAtOne.contains(name) ? 1 : cappedAt498.contains(name) ? 398 : switch (name) {
                     case "td.Onggianoel", "td.TuanLocEvent" -> 0; // Event-specific immunity.
-                    case "NguHanhSon.BatGioi", "NguHanhSon.NgoKhong" -> 100_000;
-                    case "boss_doanh_trai.TrungUyThep" -> 185;
-                    case "event.Beetle", "event.NightLord" -> 23;
-                    case "event.HoaHong" -> 2;
-                    case "event.Qilin" -> 25_000;
+                    case "NguHanhSon.BatGioi", "NguHanhSon.NgoKhong" -> 200_000;
+                    case "boss_doanh_trai.TrungUyThep" -> 370;
+                    case "event.Beetle", "event.NightLord" -> 46;
+                    case "event.HoaHong" -> 5;
+                    case "event.Qilin" -> 50_000;
                     case "td.Fu", "td.Brolykhoinguyen", "mabu_war.Drabula_Tang5", "mabu_war.Drabula_Tang6",
                             "mabu_war.Mabu_Tang6", "mabu_war.Yacon_Tang4" -> 37_000;
                     case "robotsatthu.Android19", "robotsatthu.Android20", "boss_doanh_trai.TrungUyTrang",
                             "boss_khi_gas_huy_diet.DrLychee", "cdrd.Saibamen", "mabu_war.BuiBui_Tang2",
                             "mabu_war.BuiBui_Tang3", "mabu_war.Calich_Tang5", "mabu_war.Drabula_Tang1",
-                            "mabu_war.Goku_Tang5", "broly.Broly" -> 18_500;
-                    default -> 14_800;
+                            "mabu_war.Goku_Tang5", "broly.Broly" -> 37_000;
+                    default -> 29_600;
                 };
                 reflect.invoke(skills, boss, defender, 74_000);
                 assertEquals(name, 10_000_000 - expected, boss.nPoint.hp);
@@ -590,7 +619,7 @@ public class CombatSkillRegressionTest extends nro.support.ItemTestCase {
             select(rambo, Skill.DRAGON, 1);
             assertTrue(skills.useSkill(rambo, defender, null, null));
             assertEquals(926_000, defender.nPoint.hp);
-            assertEquals(9_985_200, rambo.nPoint.hp); // 37k PST, then existing boss reductions.
+            assertEquals(9_970_400, rambo.nPoint.hp); // 37k PST, then FutureBoss's 20% reduction.
         } finally {
             arena.removePlayer(rambo);
         }

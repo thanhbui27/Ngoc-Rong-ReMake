@@ -89,15 +89,6 @@ public class SkillUtil {
         }
     }
 
-    public static boolean ignoresBossDamageHalving(Player player) {
-        if (player == null || player.playerSkill == null || player.playerSkill.skillSelect == null
-                || player.playerSkill.skillSelect.template == null) {
-            return false;
-        }
-        int skillId = player.playerSkill.skillSelect.template.id;
-        return skillId == Skill.TU_SAT || skillId == Skill.MAKANKOSAPPO || skillId == Skill.QUA_CAU_KENH_KHI;
-    }
-
     public static int getTimeMonkey(int level) { // thời gian tồn tại khỉ v
         return (level + 5) * 10000;
     }

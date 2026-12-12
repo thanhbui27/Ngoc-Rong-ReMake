@@ -641,9 +641,7 @@ public class SkillService {
         dameHit = Math.max(0, Math.min(hpBefore, dameHit));
         int pstDamage = dameHit;
         if (shieldedBeforeHit && dameHit > 0 && attackDamage > dameHit) {
-            int rawIncoming = plInjure.isBoss && !SkillUtil.ignoresBossDamageHalving(plAtt)
-                    ? attackDamage / 2 : attackDamage;
-            int preShieldDamage = plInjure.nPoint.subDameInjureWithDeff(rawIncoming, plAtt);
+            int preShieldDamage = plInjure.nPoint.subDameInjureWithDeff(attackDamage, plAtt);
             if (plInjure.nPoint.tlGiamst > 0) {
                 preShieldDamage -= plInjure.nPoint.calPercent(preShieldDamage, Math.min(100, plInjure.nPoint.tlGiamst));
             }
